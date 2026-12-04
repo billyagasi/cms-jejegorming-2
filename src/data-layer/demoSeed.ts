@@ -299,7 +299,7 @@ export function buildDemoReservations(): Reservation[] {
 
     // === HARI INI — Kak Merry hewan kedua (Waiting) ===
     {
-      id: 'demo-res-007',
+      id: 'demo-res-008',
       ownerName: 'Kak Merry',
       ownerPhone: '085299441122',
       ownerAddress: 'Cluster Lavender No. 12, Bekasi',

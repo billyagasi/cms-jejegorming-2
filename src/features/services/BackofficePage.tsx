@@ -29,7 +29,7 @@ export default function BackofficePage() {
   const value = inventory.reduce((sum, item) => sum + item.stock * (item.purchasePrice ?? 0), 0);
   const vendorPicker = <label className="grid gap-1">Supplier<Select name="supplier" required defaultValue=""><option value="">Pilih supplier</option>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>;
   return <div className="space-y-4">
-    <h2 className="font-display text-xl font-bold">Pembelian & Stok</h2>
+    <h2 className="font-display text-2xl font-bold">Pembelian & Stok</h2>
     {mutation.error && <p role="alert" className="text-rose-700 dark:text-rose-300">{mutation.error.message}</p>}
     <div className="grid gap-3 sm:grid-cols-3">
       <Card><p className="text-sm">Estimasi nilai stok</p><p className="font-bold">{formatRupiah(value)}</p></Card>

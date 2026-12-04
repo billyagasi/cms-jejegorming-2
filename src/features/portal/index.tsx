@@ -1,16 +1,17 @@
 import { currentCustomer } from '../../data-layer/customers';
 import { generateId as newId } from '../../lib/format';
 import { useState, useEffect, useMemo } from 'react';
-import { CheckCircle2, Plus, DoorOpen, PartyPopper } from 'lucide-react';
+import { CheckCircle2, Plus, DoorOpen } from 'lucide-react';
 import { Reservation, GroomingStep, PetType } from '../../types';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
-import Badge from '../../components/ui/Badge';
+import Modal from '../../components/ui/Modal';
 import Stepper from '../../components/ui/Stepper';
 import { Field, Input, Select } from '../../components/ui/Input';
 import { SectionTitle } from '../../components/ui/Section';
 import SignaturePad from '../../components/common/SignaturePad';
 import { useAppConfig, useReservations, useSaveReservations, useAddActivityLog } from '../../data-layer/hooks';
+import { useRbac } from '../../app/useRbac';
 import { useAppStore } from '../../app/store';
 import { pushToast } from '../../components/ui/toastStore';
 import { formatRupiah, formatDayDateID } from '../../lib/format';
@@ -31,6 +32,7 @@ export default function PortalPage() {
   const saveReservations = useSaveReservations();
   const addActivityLog = useAddActivityLog();
   const { notifyPortalBooking } = useNotificationEngine();
+  const { isTabAllowed } = useRbac();
   const session = useAppStore((s) => s.session);
   const portalPrefill = useAppStore((s) => s.portalPrefill);
   const setPortalPrefill = useAppStore((s) => s.setPortalPrefill);
@@ -76,7 +78,7 @@ export default function PortalPage() {
   // --- Submit state ---
   const [errorText, setErrorText] = useState('');
   const [bookingId, setBookingId] = useState(() => newId('BKG'));
-  const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [tickets, setTickets] = useState<Reservation[]>([]);
 
   // Init pets & jadwal
   useEffect(() => {
@@ -308,7 +310,7 @@ export default function PortalPage() {
         });
         notifyPortalBooking(newReservations);
         setBookingId(newId('BKG'));
-        setSubmitSuccess(true);
+        setTickets(newReservations);
         setPortalPrefill(null);
         // Reset wizard
         setCurrentStep(0);
@@ -330,7 +332,7 @@ export default function PortalPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       {/* Header portal */}
-      <Card className="bg-gradient-to-br from-brand-900 to-brand-950 text-white">
+      <Card className="bg-brand-900 text-white">
         <div className="flex items-start gap-4">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10">
             <DoorOpen size={22} />
@@ -358,7 +360,7 @@ export default function PortalPage() {
 
       {/* Error banner */}
       {errorText && (
-        <div className="animate-fade-in rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300" id="portal-error">
+        <div className="animate-fade-in rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300" role="alert" id="portal-error">
           ⚠️ {errorText}
         </div>
       )}
@@ -596,30 +598,15 @@ export default function PortalPage() {
         </div>
       </form>
 
-      {/* Success overlay */}
-      {submitSuccess && (
-        <div className="animate-fade-in fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/80 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border-2 border-emerald-500 bg-white p-6 text-center shadow-2xl dark:bg-slate-900">
-            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full border border-emerald-100 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/60">
-              <PartyPopper size={32} className="text-emerald-600 dark:text-emerald-400" />
-            </div>
-            <h3 className="font-display text-base font-bold tracking-tight text-emerald-700 uppercase dark:text-emerald-400">
-              Data Berhasil Di-Input
-            </h3>
-            <p className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-relaxed font-bold text-slate-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-slate-200">
-              Data reservasi telah berhasil di-input dan diterima! Notifikasi WhatsApp simulasi telah dikirim. Silakan
-              hubungi admin untuk konfirmasi data lebih lanjut.
-            </p>
-            <div className="mt-4 flex justify-center gap-2">
-              <Badge tone="brand">Status: Waiting</Badge>
-              <Badge tone="emerald">5-Step Pipeline Siap</Badge>
-            </div>
-            <Button variant="success" size="sm" className="mt-5" onClick={() => setSubmitSuccess(false)}>
-              Selesai
-            </Button>
-          </div>
-        </div>
-      )}
+      <Modal isOpen={tickets.length > 0} onClose={() => setTickets([])} title="Reservasi diterima" size="sm">
+        <p className="text-sm">Simpan kode tiket dan gunakan nomor WhatsApp reservasi untuk mengecek status.</p>
+        <ul className="mt-4 divide-y divide-slate-200">{tickets.map(ticket => <li key={ticket.id} className="space-y-2 py-3">
+          <strong>{ticket.petName}</strong><p>{formatDayDateID(ticket.date)} · {ticket.timeSlot}</p>
+          <p className="break-all text-sm">Kode tiket <strong>{ticket.id}</strong></p>
+          {(!session || isTabAllowed('tracker')) &&
+            <Button onClick={() => useAppStore.getState().openTicket(ticket.id)}>Lihat status</Button>}
+        </li>)}</ul>
+      </Modal>
     </div>
   );
 }

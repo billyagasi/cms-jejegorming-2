@@ -28,9 +28,10 @@ export default function Stepper<T extends string>({ steps, current, onStepClick,
             )}
             <button
               type="button"
+              aria-current={active ? 'step' : undefined}
               disabled={!clickable}
               onClick={() => clickable && onStepClick?.(step.id)}
-              className={`group flex w-20 shrink-0 flex-col items-center gap-1.5 ${clickable ? 'cursor-pointer' : 'cursor-default'}`}
+              className={`group flex min-w-0 flex-1 sm:max-w-24 flex-col items-center gap-1.5 ${clickable ? 'cursor-pointer' : 'cursor-default'}`}
             >
               <span
                 className={`flex h-8 w-8 items-center justify-center rounded-full border-2 font-display text-xs font-bold transition-all ${
@@ -44,7 +45,7 @@ export default function Stepper<T extends string>({ steps, current, onStepClick,
                 {done ? <Check size={15} strokeWidth={3} /> : i + 1}
               </span>
               <span
-                className={`text-center text-[10.5px] leading-tight font-semibold ${
+                className={`text-center text-[13px] leading-tight font-semibold ${
                   active ? 'text-brand-700 dark:text-brand-300' : done ? 'text-slate-700 dark:text-slate-300' : 'text-slate-400'
                 }`}
               >

@@ -128,7 +128,7 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
           </h3>
           <p className="text-[11px] text-slate-500">Kelola seluruh konfigurasi, preset, dan master data aplikasi</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {dirty && <Badge tone="amber">Ada perubahan belum disimpan</Badge>}
           {administrator && import.meta.env.VITE_DEMO_SEED !== 'false' && <Button variant="secondary" size="sm" onClick={() => {
             try {
@@ -152,9 +152,9 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
               pushToast({ tone: 'error', title: 'Ekspor gagal', message: error instanceof Error ? error.message : undefined });
             }
           }}>Ekspor cadangan</StaffActionButton>
-          <label className="cursor-pointer">
-            <input type="file" accept=".json" disabled={!administrator} className="hidden" onChange={(e) => e.target.files?.[0] && handleImportJson(e.target.files[0])} />
-            <span className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
+          <label className="cursor-pointer rounded-lg focus-within:outline-2">
+            <input type="file" accept=".json" disabled={!administrator} className="sr-only" onChange={(e) => e.target.files?.[0] && handleImportJson(e.target.files[0])} />
+            <span className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
               <Upload size={13} /> Import JSON
             </span>
           </label>

@@ -4,8 +4,8 @@
 
 @theme {
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   /* Brand scale — mapped ke CSS variable agar bisa di-swap via tema.
      Default fallback: Deep Teal (tema "teal"). */
@@ -29,8 +29,9 @@
 
   body {
     font-family: var(--font-sans);
-    font-size: 14px;
-    @apply bg-slate-100 text-slate-800;
+    font-size: 16px;
+    background: #f7f7f2;
+    color: #172b2a;
   }
 
   .dark body {
@@ -45,7 +46,7 @@
 @layer components {
   /* Kartu bento standar aplikasi */
   .bento-card {
-    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200;
+    @apply min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5;
   }
   .bento-card-hover {
     @apply hover:-translate-y-0.5 hover:shadow-md;
@@ -56,7 +57,7 @@
 
   /* Header section uppercase ala form lama, dirapikan */
   .section-label {
-    @apply font-display text-[11px] font-bold tracking-[0.12em] text-slate-500 uppercase;
+    @apply font-display text-base font-semibold text-slate-700;
   }
   .dark .section-label {
     @apply text-slate-400;
@@ -142,4 +143,23 @@
     border: none !important;
     box-shadow: none !important;
   }
+}
+
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+
+@layer base {
+  summary { cursor: pointer; }
+  table { font-variant-numeric: tabular-nums; }
+  main h2 { font-weight: 700; letter-spacing: -.025em; }
+  main h3 { font-weight: 600; }
+  @media (max-width: 640px) {
+    :where(button, summary, select) { min-height: 44px; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-up, .animate-slide-drawer-left, .animate-fade-in, .animate-pulse-soft { animation: none; }
 }

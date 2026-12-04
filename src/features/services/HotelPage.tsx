@@ -30,7 +30,7 @@ export default function HotelPage() {
   const rooms = data?.rooms ?? [];
   const openRooms = rooms.filter((room) => !data?.unavailable.some((stay) => room.id === stay.roomId && date < stay.departure && departure > stay.date));
   return <div className="space-y-4">
-    <h2 className="font-display text-xl font-bold">Hotel Hewan</h2>
+    <h2 className="font-display text-2xl font-bold">Hotel Hewan</h2>
     {(query.error || mutation.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{(mutation.error ?? query.error)?.message}</p>}
     {query.isPending && <p role="status">Memuat kamar dan booking…</p>}
     <div className="grid gap-4 lg:grid-cols-2">

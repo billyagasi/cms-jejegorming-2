@@ -26,7 +26,7 @@ export default function DocumentsPage() {
   const ids = [...new Set(history.flatMap((record) => record.petIds))];
   const visible = history.filter((record) => !pet || record.petIds.includes(pet));
   return <div className="space-y-4">
-    <h2 className="font-display text-xl font-bold">Riwayat & Dokumen</h2>
+    <h2 className="font-display text-2xl font-bold">Riwayat & Dokumen</h2>
     <label className="grid max-w-sm gap-1">Hewan<Select value={pet} onChange={(e) => setPet(e.target.value)}>
       <option value="">Semua layanan dan pembelian</option>
       {ids.map((id) => <option key={id} value={id}>{customer?.pets.find((item) => item.id === id)?.name ?? id}</option>)}

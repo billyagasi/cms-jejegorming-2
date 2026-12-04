@@ -30,7 +30,7 @@ export default function WorkforcePage() {
   const data = query.data!;
   const save: Save = (action) => mutation.mutate(action);
   return <div className="space-y-4">
-    <h2 className="font-display text-xl font-bold">Staf & Membership</h2>
+    <h2 className="font-display text-2xl font-bold">Staf & Membership</h2>
     {mutation.error && <p role="alert" className="text-rose-700 dark:text-rose-300">{mutation.error.message}</p>}
     <div className="flex flex-wrap gap-2">
       {([['serving','Tugas dan shift'],['leave','Cuti'],['payroll','Komisi dan payroll'],['points','Membership']] as const).filter(([key]) => key !== 'points' || data.manager)

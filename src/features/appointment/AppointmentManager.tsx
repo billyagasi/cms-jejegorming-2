@@ -212,7 +212,7 @@ export default function AppointmentManager() {
 
   return (
     <div className="space-y-5">
-      <Card className="overflow-hidden bg-gradient-to-br from-slate-950 via-brand-950 to-brand-900 text-white">
+      <Card className="overflow-hidden bg-brand-900 text-white">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-lg shadow-emerald-950/30"><ClipboardCheck size={20} /></div>

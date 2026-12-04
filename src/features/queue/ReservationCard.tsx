@@ -1,3 +1,4 @@
+import { useRbac } from '../../app/useRbac';
 import { useState } from 'react';
 import { Calendar, ChevronDown, Phone, User, X, ClipboardCheck, Trash2, Truck } from 'lucide-react';
 import { Reservation, ReservationStatus } from '../../types';
@@ -29,6 +30,7 @@ interface ReservationCardProps {
 }
 
 export default function ReservationCard({ res, onEdit, onStart, onCancel, onDelete, onOpenResume, onGoSteps }: ReservationCardProps) {
+  const { can, isTabAllowed } = useRbac();
   const [expanded, setExpanded] = useState(false);
 
   const isCompleted = res.status === 'Completed';
@@ -45,7 +47,7 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-2xl border bg-white p-5 shadow-sm transition-all dark:bg-slate-900 ${
+      className={`relative w-full overflow-hidden rounded-xl border bg-white p-4 transition-all dark:bg-slate-900 ${
         isCancelled
           ? 'border-slate-200 opacity-60 dark:border-slate-800'
           : isCompleted
@@ -58,10 +60,10 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
       <div className={`absolute top-0 left-0 h-full w-1.5 ${style.ribbon}`} />
 
       {/* Header badges */}
-      <div className="mb-3 flex items-center justify-between">
-        <span className="font-mono text-[10px] font-bold tracking-wider text-slate-400 uppercase">ID: {res.id}</span>
-        <span className={`rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold uppercase ${statusBadge[res.status]}`}>
-          {res.status.replace('_', ' ')}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 break-all">
+        <span className="font-mono text-xs font-bold tracking-wider text-slate-400 uppercase">ID: {res.id}</span>
+        <span className={`rounded-full border px-2.5 py-1 font-mono text-xs font-bold uppercase ${statusBadge[res.status]}`}>
+          {({ Waiting: 'Menunggu', In_Progress: 'Sedang dikerjakan', Completed: 'Layanan selesai', Cancelled: 'Dibatalkan' })[res.status]}
         </span>
       </div>
 
@@ -75,8 +77,8 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
             <h4 className="font-display text-sm leading-none font-bold text-slate-900 dark:text-white">
               {res.petName} <span className="text-xs font-semibold text-slate-500">({res.petType})</span>
             </h4>
-            <p className="mt-1 text-[11px] font-semibold text-slate-500">
-              📅 {formattedDateStr} • 🕒 {res.timeSlot}
+            <p className="mt-1 text-sm font-semibold text-slate-500">
+              {formattedDateStr} · {res.timeSlot}
             </p>
             {/* Mini step tracker */}
             <div className="mt-2 flex items-center gap-1">
@@ -84,7 +86,7 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
                 <span
                   key={step.id}
                   title={`${step.name} — ${step.status}`}
-                  className={`h-1.5 w-7 rounded-full ${
+                  className={`h-1.5 w-3 sm:w-7 rounded-full ${
                     step.status === 'completed'
                       ? 'bg-emerald-500'
                       : step.status === 'ongoing'
@@ -93,18 +95,19 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
                   }`}
                 />
               ))}
-              <span className="ml-1.5 text-[10px] font-bold text-slate-400">Progres: {completedSteps}/5</span>
+              <span className="ml-1.5 text-xs font-bold text-slate-400">Progres: {completedSteps}/5</span>
             </div>
           </div>
         </div>
 
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           className="flex h-fit cursor-pointer items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 font-bold text-brand-700 transition-all hover:bg-slate-50 active:scale-95 dark:border-slate-700 dark:text-brand-300 dark:hover:bg-slate-800"
           title={expanded ? 'Sembunyikan detail' : 'Lihat Pemilik & Grooming'}
         >
-          <span className="text-[10px]">{expanded ? 'Tutup' : 'Detail'}</span>
+          <span className="text-xs">{expanded ? 'Tutup' : 'Detail'}</span>
           <ChevronDown size={13} className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
         </button>
       </div>
@@ -112,7 +115,7 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
       {/* Expanded detail */}
       {expanded && (
         <div className="animate-fade-in mt-4 space-y-2 border-t border-dashed border-slate-200 pt-3 text-xs dark:border-slate-700" >
-          <p className="mb-1 text-[9px] font-bold tracking-wider text-slate-400 uppercase">DETAIL PEMILIK & LAYANAN</p>
+          <p className="mb-1 text-xs font-bold tracking-wider text-slate-400 uppercase">DETAIL PEMILIK & LAYANAN</p>
           <DetailRow icon={<User size={13} />} label="Pemilik:" value={res.ownerName} />
           <DetailRow icon={<Phone size={13} />} label="No. WA:" value={res.ownerPhone} mono />
           <DetailRow icon={<Calendar size={13} />} label="Jadwal Sesi:" value={`${formattedDateStr} • ${res.timeSlot}`} strong />
@@ -122,7 +125,7 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
 
           {/* Paket & harga */}
           <div className="mt-1.5 rounded-xl border border-slate-800 bg-slate-900 p-3 text-white dark:border-slate-700">
-            <span className="mb-1 block text-[8px] font-bold tracking-widest text-slate-400 uppercase">
+            <span className="mb-1 block text-xs font-bold tracking-widest text-slate-400 uppercase">
               METODE GROOMING
             </span>
             <div className="flex items-center justify-between text-sm font-bold">
@@ -130,8 +133,8 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
               <span className="shrink-0 font-mono font-bold text-white">{formatRupiah(res.basePrice ?? res.price)}</span>
             </div>
             {res.addOns && res.addOns.length > 0 && (
-              <div className="mt-2 space-y-0.5 border-t border-slate-800 pt-2 text-[10px] text-slate-300">
-                <span className="mb-0.5 block text-[8px] font-bold tracking-wider text-slate-400 uppercase">
+              <div className="mt-2 space-y-0.5 border-t border-slate-800 pt-2 text-xs text-slate-300">
+                <span className="mb-0.5 block text-xs font-bold tracking-wider text-slate-400 uppercase">
                   Add-ons Tambahan:
                 </span>
                 {res.addOns.map((add) => (
@@ -143,7 +146,7 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
               </div>
             )}
             {!!res.pointsRedeemed && (
-              <div className="mt-2 flex justify-between border-t border-slate-800 pt-1 text-[10px] font-bold text-rose-300">
+              <div className="mt-2 flex justify-between border-t border-slate-800 pt-1 text-xs font-bold text-rose-300">
                 <span>Potongan Poin Loyalty ({res.pointsRedeemed} P):</span>
                 <span className="font-mono">- {formatRupiah(res.discountApplied || 0)}</span>
               </div>
@@ -151,8 +154,8 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
           </div>
 
           {res.notes && (
-            <div className="mt-2 rounded-xl border border-amber-100 bg-amber-50/60 p-2.5 text-[11px] leading-relaxed text-slate-500 italic dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-slate-300">
-              <span className="mb-0.5 block text-[10px] font-bold text-amber-800 not-italic dark:text-amber-400">
+            <div className="mt-2 rounded-xl border border-amber-100 bg-amber-50/60 p-2.5 text-sm leading-relaxed text-slate-500 italic dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-slate-300">
+              <span className="mb-0.5 block text-xs font-bold text-amber-800 not-italic dark:text-amber-400">
                 📝 CATATAN KHUSUS HEWAN:
               </span>
               "{res.notes}"
@@ -162,8 +165,8 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
       )}
 
       {/* Actions */}
-      <div className="mt-5 flex items-center justify-between gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
-        {!isCancelled && (
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+        {expanded && !isCancelled && can('edit') && (
           <button
             onClick={() => onEdit(res)}
             className="shrink-0 cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
@@ -172,39 +175,39 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
           </button>
         )}
 
-        <div className="ml-auto flex items-center gap-1.5">
-          {isWaiting && (
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {isWaiting && can('edit') && (
             <>
-              <button
+              {expanded && <button
                 onClick={() => onEdit(res)}
-                className="cursor-pointer rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition-all hover:bg-amber-600 active:scale-95"
+                className="cursor-pointer rounded-lg bg-slate-100 dark:bg-slate-700 px-2.5 py-1.5 text-sm font-bold text-slate-700 dark:text-slate-200 transition-all hover:bg-slate-200 active:scale-95"
                 title="Reschedule cepat / pindah jadwal"
               >
                 <Calendar size={12} className="mr-1 inline" />
-                Reschedule
-              </button>
+                Ubah jadwal
+              </button>}
               <button
                 onClick={() => onStart(res.id)}
                 className="cursor-pointer rounded-lg bg-brand-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition-all hover:bg-brand-700 hover:scale-[1.02] active:scale-[0.98]"
               >
-                Mulai Grooming 🛁
+                Mulai grooming
               </button>
-              <button
+              {expanded && <button
                 onClick={() => onCancel(res.id)}
                 className="cursor-pointer rounded-lg border border-transparent p-1.5 text-rose-500 transition-colors hover:border-rose-100 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40"
                 title="Batalkan booking"
               >
                 <X size={15} />
-              </button>
+              </button>}
             </>
           )}
 
-          {isInProgress && (
+          {isInProgress && isTabAllowed('steps') && (
             <button
               onClick={onGoSteps}
               className="cursor-pointer rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-brand-800"
             >
-              ⏳ Lengkapi Data Tindakan
+              Lengkapi Data Tindakan
             </button>
           )}
 
@@ -220,23 +223,23 @@ export default function ReservationCard({ res, onEdit, onStart, onCancel, onDele
 
           {isCancelled && (
             <>
-              <span className="py-1 font-mono text-[10px] text-slate-400 italic">Gagal Hadir / Cancel</span>
-              <button
+              <span className="py-1 font-mono text-xs text-slate-400 italic">Gagal Hadir / Cancel</span>
+              {can('edit') && <button
                 onClick={() => onEdit(res)}
-                className="cursor-pointer rounded-lg bg-brand-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition-all hover:bg-brand-700 active:scale-95"
+                className="cursor-pointer rounded-lg bg-brand-600 px-2.5 py-1.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-brand-700 active:scale-95"
                 title="Reschedule ke jadwal baru"
               >
                 <Calendar size={12} className="mr-1 inline" />
                 Re-Booking
-              </button>
-              <button
+              </button>}
+              {expanded && can('delete') && <button
                 onClick={() => onDelete(res.id)}
-                className="cursor-pointer rounded-lg bg-rose-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition-all hover:bg-rose-700 active:scale-95"
+                className="cursor-pointer rounded-lg bg-rose-600 px-2.5 py-1.5 text-sm font-bold text-white shadow-sm transition-all hover:bg-rose-700 active:scale-95"
                 title="Hapus data selamanya"
               >
                 <Trash2 size={12} className="mr-1 inline" />
                 Hapus
-              </button>
+              </button>}
             </>
           )}
         </div>
@@ -250,7 +253,7 @@ function DetailRow({ icon, label, value, mono, strong }: { icon: React.ReactNode
     <div className="flex items-center gap-1.5 rounded-lg border border-slate-100 bg-slate-50/60 px-2 py-1.5 dark:border-slate-800 dark:bg-slate-950/40">
       <span className="shrink-0 text-slate-400">{icon}</span>
       <span className="font-bold text-slate-700 dark:text-slate-200">{label}</span>
-      <span className={`ml-auto ${mono ? 'font-mono' : ''} ${strong ? 'font-display text-[11px] font-bold text-brand-900 dark:text-brand-300' : 'font-medium text-slate-600 dark:text-slate-300'}`}>
+      <span className={`ml-auto ${mono ? 'font-mono' : ''} ${strong ? 'font-display text-sm font-bold text-brand-900 dark:text-brand-300' : 'font-medium text-slate-600 dark:text-slate-300'}`}>
         {value}
       </span>
     </div>

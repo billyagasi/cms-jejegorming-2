@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react
 import { useAppStore } from './app/store';
 import { useAppConfig, useSaveReservation, useAddActivityLog } from './data-layer/hooks';
 import { applyBrandTheme } from './lib/theme';
+import { TAB_LABELS } from './app/tabs';
 import Header from './app/Header';
 import Sidebar from './app/Sidebar';
 import GuestTabSwitcher from './app/GuestTabSwitcher';
@@ -69,6 +70,11 @@ function Shell() {
     setResumeReservation(res);
     setIsResumeModalOpen(true);
   };
+
+  useEffect(() => {
+    document.title = TAB_LABELS[currentTab] + ' · Jeje Pet Care';
+    window.scrollTo(0, 0);
+  }, [currentTab]);
 
   // Dark mode -> class html.dark
   useEffect(() => {
@@ -138,7 +144,7 @@ function Shell() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-100 dark:bg-slate-950">
+    <div className="flex min-h-screen flex-col bg-[#f7f7f2] dark:bg-slate-950">
       {/* Sidebar staf — null saat guest, jadi hanya dirender setelah login */}
       <Sidebar onClose={() => useAppStore.getState().setNavMenuOpen(false)} />
 
@@ -159,8 +165,8 @@ function Shell() {
           />
         </main>
         <footer className="border-t border-slate-200 bg-white px-6 py-4 text-center dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-[11px] text-slate-400">
-            JPC Pet Care Hub — Integrated Clinical & Grooming Operations
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            Jeje Pet Care
           </p>
         </footer>
       </div>

@@ -28,11 +28,11 @@ export function StatCard({ label, value, icon, tone = 'slate', hint, className =
     <div className={`bento-card ${className}`}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+          <p className="text-sm font-medium text-slate-600 dark:text-slate-400">
             {label}
           </p>
-          <p className={`font-display mt-1 truncate text-xl font-bold ${t.value}`}>{value}</p>
-          {hint && <p className="mt-0.5 truncate text-[11px] text-slate-400">{hint}</p>}
+          <p className={`font-display mt-1 break-words text-xl tabular-nums font-bold ${t.value}`}>{value}</p>
+          {hint && <p className="mt-0.5 text-[13px] text-slate-600 dark:text-slate-300">{hint}</p>}
         </div>
         {icon && <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${t.icon}`}>{icon}</div>}
       </div>

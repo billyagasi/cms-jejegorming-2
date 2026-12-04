@@ -392,6 +392,7 @@ export default function POSGroomingDashboard() {
           event.preventDefault();
           adjustment.mutate({ id: adjusting.id, entry: { id: paymentId, kind, amount: Number(nominal), method, reason, actor: '', timestamp: new Date().toISOString() } });
         }}>
+          <p className="break-words"><strong>{adjusting.ownerName}</strong> · {adjusting.id}</p>
           <p>Sisa tagihan {formatRupiah(paymentBalance(adjusting).due)}</p>
           <Field label="Aksi"><Select value={kind} onChange={(e) => setKind(e.target.value as PaymentEntry['kind'])}>
             <option value="payment">Terima pembayaran</option>
@@ -400,7 +401,10 @@ export default function POSGroomingDashboard() {
           {kind !== 'void' && <Field label="Nominal"><Input required type="number" min="1" value={nominal} onChange={(e) => setNominal(e.target.value)} /></Field>}
           <Field label="Metode"><Select value={method} onChange={(e) => setMethod(e.target.value)}>{['Cash', 'QRIS', 'Transfer', 'Debit'].map((m) => <option key={m}>{m}</option>)}</Select></Field>
           {kind !== 'payment' && <Field label="Alasan koreksi"><Input required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
-          <Button disabled={adjustment.isPending || !can(kind === 'payment' ? 'finalize' : kind)} type="submit">Catat transaksi</Button>
+          {kind === 'void' && <p>Invoice akan dibatalkan dan saldo {formatRupiah(paymentBalance(adjusting).net)} dikembalikan.</p>}
+          <Button variant={kind === 'payment' ? 'primary' : 'danger'} disabled={adjustment.isPending || !can(kind === 'payment' ? 'finalize' : kind)} type="submit">
+            {kind === 'payment' ? 'Catat pembayaran' : kind === 'void' ? 'Batalkan invoice' : 'Konfirmasi refund'}
+          </Button>
         </form>}
       </Modal>
       <Modal
@@ -419,14 +423,15 @@ export default function POSGroomingDashboard() {
         }
       >
         {receiptTx && (
-          <div id="printable-receipt-area" className="mx-auto max-w-xs text-slate-800">
+          <div id="printable-receipt-area" className="mx-auto max-w-xs rounded-lg border border-slate-200 bg-white p-4 text-slate-800">
             <div className="text-center">
               <p className="font-display text-sm font-bold">JEJE PET CARE</p>
-              <p className="text-[10px] text-slate-500">Struk Kasir</p>
+              <p className="text-xs text-slate-500">Struk Kasir</p>
             </div>
             <div className="my-3 border-t border-dashed border-slate-300" />
-            <div className="space-y-0.5 font-mono text-[11px]">
+            <div className="space-y-0.5 font-mono text-[13px]">
               <Row l="Pelanggan" r={receiptTx.ownerName} />
+              {receiptTx.petName && <Row l="Hewan" r={receiptTx.petName} />}
               <Row l="Kasir" r={receiptTx.cashier ?? 'Kasir'} />
               <Row l="Saldo dibayar" r={formatRupiah(paymentBalance(receiptTx).net)} />
               <Row l="Sisa" r={formatRupiah(paymentBalance(receiptTx).due)} />
@@ -435,16 +440,16 @@ export default function POSGroomingDashboard() {
               <Row l="Waktu" r={formatDateTimeID(receiptTx.timestamp)} />
             </div>
             <div className="my-3 border-t border-dashed border-slate-300" />
-            <div className="space-y-1 font-mono text-[11px]">
+            <div className="space-y-1 font-mono text-[13px]">
               {receiptTx.items.map((i, idx) => (
                 <div key={idx} className="flex justify-between">
-                  <span className="truncate pr-2">{i.itemName} x{i.quantity}</span>
+                  <span className="break-words pr-2">{i.itemName} x{i.quantity}</span>
                   <span>{i.subtotal.toLocaleString('id-ID')}</span>
                 </div>
               ))}
             </div>
             <div className="my-3 border-t border-dashed border-slate-300" />
-            <div className="space-y-1 font-mono text-[11px]">
+            <div className="space-y-1 font-mono text-[13px]">
               {receiptTx.totalJasa > 0 && <Row l="Total Jasa" r={formatRupiah(receiptTx.totalJasa)} />}
               {receiptTx.totalPembelian > 0 && <Row l="Total Pembelian" r={formatRupiah(receiptTx.totalPembelian)} />}
               {receiptTx.totalAlat > 0 && <Row l="Total Alat" r={formatRupiah(receiptTx.totalAlat)} />}
@@ -457,7 +462,7 @@ export default function POSGroomingDashboard() {
                 <Row l="Kembalian" r={formatRupiah(receiptTx.changeAmount)} />
               )}
             </div>
-            <div className="mt-3 border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-500">
+            <div className="mt-3 border-t border-dashed border-slate-300 pt-2 text-center text-xs text-slate-500">
               Terima kasih telah berkunjung! 🐾
             </div>
           </div>

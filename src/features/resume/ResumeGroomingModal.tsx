@@ -642,7 +642,7 @@ function PreviewDocument({
 
       <div className="mt-6 flex items-end justify-between">
         <div className="text-[10px] text-slate-400">
-          <p>Dokumen ini diterbitkan otomatis oleh JPC Grooming Hub</p>
+          <p>Dokumen ini diterbitkan otomatis oleh Jeje Pet Care</p>
           <p>{reservation.id}</p>
         </div>
         {reservation.signatureData ? (

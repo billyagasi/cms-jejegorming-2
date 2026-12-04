@@ -40,7 +40,7 @@ function ToastCard({ toast, onClose }: { toast: ToastItem; onClose: () => void }
 
   return (
     <div
-      className={`pointer-events-auto w-80 overflow-hidden rounded-xl border-l-4 border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900 ${cfg.ring}`}
+      className={`w-full overflow-hidden rounded-xl border-l-4 border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900 ${cfg.ring}`}
     >
       <div className="flex items-start gap-3 p-4">
         <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${cfg.iconBg} ${cfg.iconColor}`}>
@@ -49,11 +49,11 @@ function ToastCard({ toast, onClose }: { toast: ToastItem; onClose: () => void }
         <div className="min-w-0 flex-1">
           <p className="font-display text-sm font-bold text-slate-800 dark:text-slate-100">{toast.title}</p>
           {toast.message && <p className="mt-0.5 line-clamp-3 text-xs text-slate-500 dark:text-slate-400">{toast.message}</p>}
-          {toast.detail && <div className="mt-2">{toast.detail}</div>}
+          {toast.detail && <div className="pointer-events-auto mt-2">{toast.detail}</div>}
         </div>
         <button
           onClick={onClose}
-          className="rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+          className="pointer-events-auto inline-grid size-11 place-items-center rounded text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
           aria-label="Tutup notifikasi"
         >
           <X size={14} />
@@ -68,7 +68,7 @@ export default function ToastHost() {
   const dismiss = useToastStore((s) => s.dismiss);
 
   return (
-    <div className="pointer-events-none fixed top-4 right-4 z-[70] flex w-80 flex-col gap-2">
+    <div aria-live="polite" className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       <AnimatePresence>
         {toasts.map((toast) => (
           <motion.div

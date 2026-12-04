@@ -1,3 +1,4 @@
+import type { ReservationStatus } from '../types';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -33,7 +34,23 @@ export interface StaffUser {
   role: string;
 }
 
+interface QueueFilters {
+  searchTerm: string;
+  statusFilter: 'All' | 'Active' | ReservationStatus;
+  petTypeFilter: string;
+  progressFilter: string;
+  selectedCompletedMonth: string;
+}
+
+const initialQueueFilters: QueueFilters = {
+  searchTerm: '', statusFilter: 'Active', petTypeFilter: 'All', progressFilter: 'All', selectedCompletedMonth: 'All',
+};
+
 interface AppState {
+  queueFilters: QueueFilters;
+  updateQueueFilters: (changes: Partial<QueueFilters>) => void;
+  trackerReference: string;
+  openTicket: (reference: string) => void;
   currentTab: TabId;
   setTab: (tab: TabId) => void;
 
@@ -62,8 +79,12 @@ interface AppState {
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
+      queueFilters: initialQueueFilters,
+      updateQueueFilters: (changes) => set(s => ({ queueFilters: { ...s.queueFilters, ...changes } })),
+      trackerReference: '',
+      openTicket: (reference) => set({ trackerReference: reference, currentTab: 'tracker' }),
       currentTab: 'home',
-      setTab: (tab) => set({ currentTab: tab }),
+      setTab: (tab) => set({ currentTab: tab, trackerReference: '' }),
 
       isNavMenuOpen: false,
       setNavMenuOpen: (open) => set({ isNavMenuOpen: open }),
@@ -74,7 +95,7 @@ export const useAppStore = create<AppState>()(
 
       session: null,
       loginStaff: (user) => set({ session: user }),
-      logoutStaff: () => set({ session: null, currentTab: 'portal' }),
+      logoutStaff: () => set({ session: null, currentTab: 'home', queueFilters: initialQueueFilters, trackerReference: '' }),
 
       portalPrefill: null,
       setPortalPrefill: (prefill) => set({ portalPrefill: prefill }),

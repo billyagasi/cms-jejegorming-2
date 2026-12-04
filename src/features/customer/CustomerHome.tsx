@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { localOperations } from '../../data-layer';
+import { ArrowUpRight, Hotel, Scissors, ShoppingBag, Stethoscope } from 'lucide-react';
 import { useState } from 'react';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -50,10 +51,36 @@ export default function CustomerHome() {
     } catch (err) { setError(err instanceof Error ? err.message : 'Gagal menyimpan.'); }
   }
 
-  return <div className="mx-auto max-w-2xl space-y-4">
-    <Card><h2 className="font-display text-xl font-bold">{customer ? customer.name : 'Jeje Pet Care'}</h2>
-      <div className="mt-3 flex flex-wrap gap-2"><Button onClick={() => setTab('portal')}>Reservasi grooming</Button><Button variant="secondary" onClick={() => setTab('appointment')}>Booking klinik</Button><Button variant="secondary" onClick={() => setTab('hotel')}>Hotel Hewan</Button><Button variant="secondary" onClick={() => setTab('shop')}>Pet Shop</Button>{customer && <Button variant="secondary" onClick={() => setTab('documents')}>Riwayat & dokumen</Button>}</div>
-    </Card>
+  const active = useQuery({
+    queryKey: ['customer-services', customer?.id], enabled: !!customer, staleTime: 0,
+    queryFn: () => localOperations().activeCustomerServices(),
+  });
+
+  return <div className="mx-auto grid max-w-5xl items-start gap-5 lg:grid-cols-[1.35fr_1fr]">
+    <div className="space-y-4">
+      {customer && <Card>
+        <h2 className="text-2xl">{customer.name}</h2>
+        <h3 className="mt-4">Layanan aktif</h3>
+        {active.isPending ? <p role="status">Memuat layanan…</p> : active.error ? <p role="alert">Gagal memuat layanan.</p> :
+          active.data?.length ? <ul className="divide-y divide-slate-200">{active.data.map((item) =>
+            <li key={item.id} className="py-2 text-sm"><strong>{item.title}</strong> · {item.status}<p>{item.date.slice(0,10)}</p></li>)}</ul> :
+          <p className="text-sm">Belum ada layanan aktif.</p>}
+        <Button className="mt-3" variant="secondary" onClick={() => setTab('documents')}>Riwayat &amp; dokumen</Button>
+      </Card>}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+        <h2 className="bg-brand-900 px-5 py-5 text-2xl text-white">Pesan layanan</h2>
+        <div className="divide-y divide-slate-200 dark:divide-slate-700">
+          {([
+            ['portal', 'Reservasi grooming', Scissors], ['appointment', 'Booking klinik', Stethoscope],
+            ['hotel', 'Hotel Hewan', Hotel], ['shop', 'Pet Shop', ShoppingBag],
+          ] as const).map(([tab, label, Icon]) => <button key={tab} onClick={() => setTab(tab)}
+            className="flex w-full items-center gap-4 px-5 py-4 text-left font-semibold hover:bg-brand-50 dark:hover:bg-slate-800">
+            <Icon size={20} className="text-brand-800 dark:text-brand-300" />{label}<ArrowUpRight size={16} className="ml-auto" />
+          </button>)}
+        </div>
+      </section>
+    </div>
+    <div className="space-y-4">
     {customer && membership && <Card><details><summary>{membership.tier} · {membership.entries.reduce((sum, entry) => sum + entry.delta, 0)} poin</summary>
       <ul className="mt-2 text-sm">{membership.entries.map((entry) => <li key={entry.id}>{entry.date.slice(0,10)} · {entry.delta} · {entry.reason}</li>)}</ul>
     </details></Card>}
@@ -69,7 +96,7 @@ export default function CustomerHome() {
         <Field key={key} label={label}><Input name={key} aria-label={label} required defaultValue={customer[key]} type={key === 'email' ? 'email' : 'text'} /></Field>)}
       <Button type="submit">Simpan profil pemilik</Button>
     </form></details></Card>}
-    <Card><form className="space-y-3" onSubmit={(event) => { event.preventDefault(); submit(event.currentTarget); }}>
+    <Card><form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); submit(event.currentTarget); }}>
       {customer ? <>
         <div className="flex justify-between"><h3>Profil hewan</h3><Button type="button" variant="secondary" onClick={() => { sessionStorage.removeItem('jpc_customer_session'); setCustomer(undefined); setPet(newPet()); setWeight(''); }}>Keluar</Button></div>
         <Select aria-label="Pilih profil hewan" value={customer.pets.some((item) => item.id === pet.id) ? pet.id : ''} onChange={(e) => { setPet(customer.pets.find((item) => item.id === e.target.value) ?? newPet()); setWeight(''); }}>
@@ -91,10 +118,11 @@ export default function CustomerHome() {
           <Field key={key} label={label}><Input name={key} aria-label={label} required type={key === 'email' ? 'email' : 'text'} pattern={key === 'phone' ? '[+0-9 ]{9,18}' : undefined} /></Field>)}
           <label><input required type="checkbox" /> Saya menyetujui pendaftaran akun simulasi.</label></> :
           <Field label="Email atau nomor telepon"><Input required value={contact} onChange={(e) => setContact(e.target.value)} /></Field>}
-        <Button type="button" variant="secondary" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'Sudah punya akun' : 'Daftar akun'}</Button>
+        <Button className="justify-self-start" type="button" variant="secondary" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'Sudah punya akun' : 'Daftar akun'}</Button>
       </>}
       {error && <p role="alert">{error}</p>}
       <Button type="submit">{customer ? 'Simpan profil hewan' : challenge ? 'Verifikasi' : 'Minta kode simulasi'}</Button>
     </form></Card>
+    </div>
   </div>;
 }

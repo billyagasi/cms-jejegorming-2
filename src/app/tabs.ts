@@ -68,10 +68,10 @@ export const TAB_GROUPS: TabGroup[] = [
     ],
   },
   {
-    label: 'Repository',
+    label: 'Pengelolaan usaha',
     tabs: [
       { id: 'setup', label: 'Database Master', icon: Database },
-      { id: 'laporan', label: 'Keuangan & Komisi', icon: BarChart3 },
+      { id: 'laporan', label: 'Ringkasan Usaha', icon: BarChart3 },
       { id: 'inventaris', label: 'Inventaris Stok', icon: Package },
       { id: 'backoffice', label: 'Pembelian & Stok', icon: Package },
       { id: 'workforce', label: 'Staf & Membership', icon: Users },

@@ -22,10 +22,9 @@ export default function ServiceQueue({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-display text-base font-bold text-slate-900 dark:text-white">Antrean Layanan</h2>
-          <p className="text-[11px] text-slate-500">Satu pintu untuk antrean grooming dan layanan klinik.</p>
+          <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">Antrean Layanan</h2>
         </div>
         <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800" role="tablist" aria-label="Jenis antrean">
           {grooming && <ModeButton active={mode === 'grooming'} onClick={() => setMode('grooming')} icon={<Scissors size={14} />} label="Grooming" />}

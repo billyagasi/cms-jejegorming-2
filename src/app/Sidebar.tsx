@@ -1,4 +1,5 @@
-import { DoorOpen, LogOut, PawPrint, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { LogOut, PawPrint, X } from 'lucide-react';
 import { useAppStore } from '../app/store';
 import { useRbac } from './useRbac';
 import { TAB_GROUPS } from './tabs';
@@ -17,6 +18,21 @@ export default function Sidebar({ onClose }: SidebarProps) {
   const { isNavMenuOpen, setNavMenuOpen } = useAppStore();
   const { isAuthenticated } = useRbac();
 
+  const drawer = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!isNavMenuOpen || !isAuthenticated) return;
+    const dialog = drawer.current;
+    dialog?.showModal();
+    const desktop = matchMedia('(min-width: 1024px)');
+    const closeOnDesktop = () => { if (desktop.matches) setNavMenuOpen(false); };
+    closeOnDesktop();
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => {
+      desktop.removeEventListener('change', closeOnDesktop);
+      dialog?.close();
+    };
+  }, [isNavMenuOpen, isAuthenticated, setNavMenuOpen]);
+
   // Sidebar hanya untuk staf yang login — guest self-booking tanpa navigasi
   if (!isAuthenticated) return null;
 
@@ -29,13 +45,10 @@ export default function Sidebar({ onClose }: SidebarProps) {
 
       {/* Mobile — slide-over drawer */}
       {isNavMenuOpen && (
-        <div className="fixed inset-0 z-[45] lg:hidden">
-          <div
-            className="animate-fade-in absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-            onClick={() => setNavMenuOpen(false)}
-            aria-hidden
-          />
-          <aside className="animate-slide-drawer-left relative flex h-full w-72 flex-col bg-slate-900 shadow-2xl">
+        <dialog ref={drawer} aria-label="Navigasi staf" onCancel={onClose}
+          onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+          className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none bg-transparent backdrop:bg-slate-900/60">
+          <aside className="animate-slide-drawer-left relative flex h-full w-72 max-w-full flex-col bg-slate-900 shadow-2xl">
             <div className="flex items-center justify-end border-b border-slate-800 px-4 py-3">
               <button
                 onClick={() => setNavMenuOpen(false)}
@@ -47,7 +60,7 @@ export default function Sidebar({ onClose }: SidebarProps) {
             </div>
             <SidebarContent onClose={onClose} />
           </aside>
-        </div>
+        </dialog>
       )}
     </>
   );
@@ -62,9 +75,6 @@ function SidebarContent({ onClose }: { onClose: () => void }) {
     onClose();
   };
 
-  // Portal tetap bisa diakses staf sebagai pintu masuk pertama
-  const homeItems = [{ id: 'portal' as const, label: 'Reservasi Mandiri', icon: DoorOpen }].filter((tab) => isTabAllowed(tab.id));
-
   return (
     <>
       <div className="flex items-center gap-2.5 border-b border-slate-800 px-5 py-4">
@@ -72,45 +82,18 @@ function SidebarContent({ onClose }: { onClose: () => void }) {
           <PawPrint size={18} />
         </div>
         <div>
-          <p className="font-display text-sm font-bold text-white">Navigasi</p>
-          <p className="text-[10.5px] text-slate-400">JPC Grooming Hub</p>
+          <p className="font-display text-sm font-bold text-white">Jeje Pet Care</p>
+          <p className="text-[13px] text-slate-400">Ruang kerja staf</p>
         </div>
       </div>
 
       <nav className="custom-scrollbar flex-1 overflow-y-auto px-3 py-4">
-        <div className="mb-5">
-          <p className="mb-1.5 px-3 text-[10px] font-bold tracking-[0.14em] text-slate-500 uppercase">Beranda</p>
-          <div className="space-y-0.5">
-            {homeItems.map((tab) => {
-              const Icon = tab.icon;
-              const active = currentTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => {
-                    setTab(tab.id);
-                    onClose();
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-all ${
-                    active
-                      ? 'bg-brand-600 font-semibold text-white shadow-sm'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                  }`}
-                >
-                  <Icon size={16} className={active ? 'text-white' : 'text-slate-500'} />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
         {TAB_GROUPS.map((group) => {
           const items = group.tabs.filter((t) => isTabAllowed(t.id) && (t.id !== 'appointments' || !isTabAllowed('queue')));
           if (items.length === 0) return null;
           return (
             <div key={group.label} className="mb-5">
-              <p className="mb-1.5 px-3 text-[10px] font-bold tracking-[0.14em] text-slate-500 uppercase">
+              <p className="mb-1.5 px-3 text-xs font-bold tracking-[0.14em] text-slate-400 uppercase">
                 {group.label}
               </p>
               <div className="space-y-0.5">
@@ -120,6 +103,7 @@ function SidebarContent({ onClose }: { onClose: () => void }) {
                   return (
                     <button
                       key={tab.id}
+                      aria-current={active ? "page" : undefined}
                       onClick={() => {
                         setTab(tab.id);
                         onClose();
@@ -144,7 +128,7 @@ function SidebarContent({ onClose }: { onClose: () => void }) {
       <div className="border-t border-slate-800 p-3">
         <div className="mb-2 rounded-lg bg-slate-800/60 px-3 py-2">
           <p className="truncate text-xs font-semibold text-white">{session?.username}</p>
-          <p className="text-[10.5px] text-brand-300">{session?.role}</p>
+          <p className="text-[13px] text-brand-300">{session?.role}</p>
         </div>
         <button
           onClick={handleLogout}

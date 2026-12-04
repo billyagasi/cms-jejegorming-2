@@ -94,9 +94,9 @@ export default function SurgeryManager() {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-2xl bg-linear-to-r from-slate-950 via-rose-950 to-slate-900 p-5 text-white shadow-lg">
+      <div className="rounded-2xl bg-brand-900 p-5 text-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div><p className="text-[10px] font-bold tracking-[.18em] text-rose-300 uppercase">Clinical Operations</p><h2 className="font-display mt-1 text-xl font-bold">Operasi & Tindakan Bedah</h2><p className="mt-1 text-xs text-white/60">Agenda, tim bedah, anestesi, BMHP, inventaris, dan pemulihan dalam satu alur.</p></div>
+          <div><h2 className="font-display mt-1 text-xl font-bold">Operasi & Tindakan Bedah</h2><p className="mt-1 text-xs text-white/60">Agenda, tim bedah, anestesi, BMHP, inventaris, dan pemulihan dalam satu alur.</p></div>
           <StaffActionButton action="create" size="sm" onClick={() => setEditing(null)}><Plus size={14} /> Jadwalkan Operasi</StaffActionButton>
         </div>
       </div>

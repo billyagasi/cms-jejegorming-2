@@ -3,7 +3,7 @@ import { localOperations } from '../../data-layer';
 import StaffActionButton from '../../app/StaffActionButton';
 import { paymentBalance, paymentHistory } from '../../data-layer/payments';
 import { useMemo, useState } from 'react';
-import { BarChart3, Lock, LogOut, Download, Wallet } from 'lucide-react';
+import { Lock, LogOut, Download } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
@@ -191,13 +191,10 @@ export default function ReportsPage() {
     <div className="space-y-5">
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
-            <BarChart3 size={15} className="text-brand-600" />
-            Laporan Keuangan & Komisi
-          </h3>
-          <p className="text-[11px] text-slate-500">Data rahasia pemilik usaha — sesi aktif (timeout 10 menit)</p>
+          <h2 className="text-2xl font-bold">Ringkasan Usaha</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Laporan pemilik usaha</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Tabs
             value={period}
             onChange={setPeriod}
@@ -218,26 +215,42 @@ export default function ReportsPage() {
         </div>
       </Card>
 
-      {/* KPI */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <section aria-label="Angka utama" className="grid gap-3 md:grid-cols-2">
+        {[
+          { label: 'Penerimaan POS', value: posRevenue, rows: payments.map((p) => ({ id: p.Invoice, name: p.Pelanggan, value: p.Penerimaan })) },
+          { label: 'Sisa tagihan aktif', value: outstanding, rows: invoicePeriod.filter((tx) => paymentBalance(tx).due > 0).map((tx) => ({ id: tx.id, name: tx.ownerName, value: paymentBalance(tx).due })) },
+        ].map(({label, value, rows}) => <Card key={label}>
+          <h3 className="text-base">{label}</h3>
+          <p className="mt-1 text-3xl font-bold tabular-nums text-brand-800 dark:text-brand-200">{formatRupiah(value)}</p>
+          <details className="mt-3 border-t border-slate-200 pt-2 text-sm dark:border-slate-700">
+            <summary className="font-semibold">Rincian {label === 'Penerimaan POS' ? 'penerimaan POS' : 'tagihan'}</summary>
+            {rows.length ? <ul className="divide-y divide-slate-200">{rows.map((row, i) =>
+              <li key={row.id + i} className="flex flex-wrap justify-between gap-2 py-2"><span className="break-all">{row.name} · {row.id}</span><strong className="tabular-nums">{formatRupiah(row.value)}</strong></li>)}</ul>
+              : <p className="py-2">Belum ada transaksi pada periode ini.</p>}
+          </details>
+        </Card>)}
+      </section>
+      <Card>
+        <h3>Estimasi operasional</h3>
+        <p className="my-1 text-xl font-semibold tabular-nums">{formatRupiah(posRevenue - receivedPurchases - issuedPayroll)}</p>
+        <p className="text-sm">Penerimaan POS ({formatRupiah(posRevenue)}) dikurangi nilai barang diterima ({formatRupiah(receivedPurchases)}) dan payroll terbit ({formatRupiah(issuedPayroll)}).</p>
+      </Card>
+      <details className="bento-card">
+        <summary className="font-semibold">Indikator layanan, stok dan staf</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <StatCard label="Sesi Grooming Selesai" value={completed.length} tone="brand" hint={`${filtered.length} reservasi periode ini`} />
         <StatCard label="Nilai Layanan Grooming" value={formatRupiah(revenue)} tone="emerald" hint="Berdasarkan sesi selesai" />
-        <StatCard label="Penerimaan POS" value={formatRupiah(posRevenue)} tone="sky" icon={<Wallet size={18} />} />
         <StatCard label="Diskon Grooming" value={formatRupiah(discounts)} tone="amber" />
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Tagihan POS aktif" value={formatRupiah(billed)} tone="brand" />
-        <StatCard label="Sisa tagihan aktif" value={formatRupiah(outstanding)} tone="amber" />
         <StatCard label="Refund dan void" value={formatRupiah(refunds)} tone="sky" />
         <StatCard label="Belanja barang diterima" value={formatRupiah(receivedPurchases)} tone="brand" />
         <StatCard label="Payroll terbit" value={formatRupiah(issuedPayroll)} tone="amber" />
-        <StatCard label="Kas POS dikurangi belanja dan payroll" value={formatRupiah(posRevenue - receivedPurchases - issuedPayroll)} tone="sky" />
         <StatCard label="Estimasi nilai stok saat ini" value={formatRupiah(management?.stockValue ?? 0)} tone="brand" hint={`${management?.lowStock ?? 0} barang stok minimum`} />
         <StatCard label="Absensi shift lengkap" value={management?.shifts.filter((item) => item.attended && inReportPeriod(item.date)).length ?? 0} tone="emerald" />
         <StatCard label="Penitipan selesai" value={management?.hotel.filter((item) => item.status === 'Checked Out' && inReportPeriod(item.date)).length ?? 0} tone="brand" />
         <StatCard label="Pesanan Shop diserahkan" value={management?.shop.filter((item) => item.status === 'Diserahkan' && inReportPeriod(item.date)).length ?? 0} tone="emerald" />
-      </div>
+        </div>
+      </details>
 
       {/* Charts */}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -297,9 +310,9 @@ export default function ReportsPage() {
       <Card>
         <SectionTitle>Detail Transaksi Grooming ({completed.length})</SectionTitle>
         <div className="custom-scrollbar max-h-96 overflow-y-auto">
-          <table className="w-full min-w-[640px] text-left text-xs">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900">
-              <tr className="border-b border-slate-200 text-[10px] tracking-wide text-slate-400 uppercase dark:border-slate-800">
+              <tr className="border-b border-slate-200 text-[13px] tracking-wide text-slate-400 uppercase dark:border-slate-800">
                 <th className="px-3 py-2 font-bold">Tanggal</th>
                 <th className="px-3 py-2 font-bold">Hewan</th>
                 <th className="px-3 py-2 font-bold">Pemilik</th>
@@ -310,7 +323,7 @@ export default function ReportsPage() {
             <tbody>
               {completed.map((r) => (
                 <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50 dark:border-slate-800/60 dark:hover:bg-slate-950/50">
-                  <td className="px-3 py-2 font-mono text-[10.5px] whitespace-nowrap text-slate-500">{r.date}</td>
+                  <td className="px-3 py-2 font-mono text-sm whitespace-nowrap text-slate-500">{r.date}</td>
                   <td className="px-3 py-2 font-bold text-slate-700 dark:text-slate-200">{r.petName}</td>
                   <td className="px-3 py-2 text-slate-500">{r.ownerName}</td>
                   <td className="px-3 py-2 text-slate-500">{r.packageType}</td>
@@ -320,7 +333,7 @@ export default function ReportsPage() {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-right text-[10px] text-slate-400">
+        <p className="mt-3 text-right text-[13px] text-slate-400">
           Max: {formatRupiah(maxSpend)} • Min: {formatRupiah(minSpend)} • Periode: {formatDayDateID(todayISO())}
         </p>
       </Card>

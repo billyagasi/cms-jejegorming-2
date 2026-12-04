@@ -30,7 +30,7 @@ export default function ShopPage() {
   const total = cartItems.reduce((sum, item) => sum + item.price * cart[item.id], 0);
 
   return <div className="space-y-4">
-    <h2 className="font-display text-xl font-bold">Pet Shop</h2>
+    <h2 className="font-display text-2xl font-bold">Pet Shop</h2>
     {(query.error || mutation.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{(query.error ?? mutation.error)?.message}</p>}
     {query.isPending && <p role="status">Memuat Pet Shop…</p>}
     {staff && <CatalogEditor disabled={!can('edit') || mutation.isPending} products={products}

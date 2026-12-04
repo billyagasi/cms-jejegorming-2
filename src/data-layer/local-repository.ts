@@ -342,6 +342,28 @@ export class LocalRepository implements AppRepository {
     });
   }
 
+  async activeCustomerServices() {
+    this.ensureSeeded();
+    const customer = currentCustomer();
+    if (!customer) return [];
+    const clinic = this.appointmentRecords();
+    const active = (item: Reservation | Appointment) =>
+      item.customerId === customer.id && (item.status === 'Waiting' || item.status === 'In_Progress');
+    const progress = (status: string) => status === 'Waiting' ? 'Menunggu' : 'Sedang dikerjakan';
+    return [
+      ...loadFromStorage<Reservation[]>(KEYS.reservations, []).map(reservationIdentity).filter(active)
+        .map(item => ({ id: item.id, date: item.date, status: progress(item.status), title: 'Grooming · ' + item.petName })),
+      ...clinic.filter(active).map(item => ({ id: item.id, date: item.date, status: progress(item.status), title: 'Klinik · ' + item.pets.map(pet => pet.petName).join(', ') })),
+      ...loadFromStorage<Inpatient[]>(KEYS.inpatients, []).map(item => inpatientIdentity(item, clinic))
+        .filter(item => item.customerId === customer.id && item.status !== 'Sudah Pulang')
+        .map(item => ({ id: item.id, date: item.admissionDate, status: item.status, title: 'Rawat inap · ' + item.petName })),
+      ...loadFromStorage<HotelStay[]>(KEYS.hotelStays, []).filter(item => item.customerId === customer.id && !['Cancelled', 'Checked Out'].includes(item.status))
+        .map(item => ({ id: item.id, date: item.date, status: item.status, title: 'Hotel · ' + item.petName })),
+      ...loadFromStorage<ShopOrder[]>(KEYS.shopOrders, []).filter(item => item.customerId === customer.id && !['Diserahkan', 'Dibatalkan'].includes(item.status))
+        .map(item => ({ id: item.id, date: item.date, status: item.status, title: 'Pet Shop · ' + item.id })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
   async documentHistory(staff = false) {
     this.ensureSeeded();
     if (staff) this.staffFor('documents', 'view');
@@ -632,9 +654,31 @@ export class LocalRepository implements AppRepository {
     saveToStorage(KEYS.points, [{ ...input, date: new Date().toISOString(), actor: staff.username }, ...entries]);
   }
 
+  private checkedDemoReservationIds = false;
+
+  private repairDemoReservationIds() {
+    if (this.checkedDemoReservationIds) return;
+    const list = loadFromStorage<Reservation[]>(KEYS.reservations, []);
+    if (!list.some(item => item.id === 'demo-res-008') && list.some(item => item.id === 'demo-res-007' && item.petName === 'Luna')) {
+      const index = list.findIndex(item => item.id === 'demo-res-007' && item.petName === 'Mochi' && item.ownerName === 'Kak Merry');
+      if (index >= 0) {
+        const item = list[index];
+        const original = reservationIdentity({ id: item.id } as Reservation);
+        const repaired = { ...item, id: 'demo-res-008' };
+        for (const key of ['bookingId', 'registrationId', 'visitId', 'customerId', 'petId'] as const) {
+          if (repaired[key] === original[key]) delete repaired[key];
+        }
+        list[index] = reservationIdentity(repaired);
+        saveToStorage(KEYS.reservations, list);
+      }
+    }
+    this.checkedDemoReservationIds = true;
+  }
+
   private ensureSeeded(): void {
     if (!isDemoSeedEnabled()) return;
     try {
+      this.repairDemoReservationIds();
       if (localStorage.getItem(DEMO_FLAG) === 'true') return;
       // Hanya seed bila data utama benar-benar kosong (jangan menimpa data nyata)
       if (!isKeyEmpty(KEYS.reservations)) {
