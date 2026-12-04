@@ -1,3 +1,4 @@
+import { reservationIdentity, appointmentIdentity, inpatientIdentity } from '../../data-layer/patientIdentity';
 import type { Appointment, ClinicalPatientSnapshot, Inpatient, Reservation } from '../../types';
 
 export interface ClinicalPatientOption extends ClinicalPatientSnapshot {
@@ -13,18 +14,20 @@ export function buildClinicalPatients(
   const map = new Map<string, ClinicalPatientOption>();
 
   const add = (patient: ClinicalPatientSnapshot) => {
-    const key = `${normalize(patient.ownerPhone)}::${patient.petName.trim().toLowerCase()}`;
+    const key = clinicalPatientKey(patient);
     const current = map.get(key);
     const merged = { ...current, ...patient } as ClinicalPatientSnapshot;
     map.set(key, {
       ...merged,
       key,
-      label: `${merged.petName} — ${merged.ownerName} (${merged.ownerPhone})`,
+      label: `${merged.petName} — ${merged.ownerName} (${merged.ownerPhone}) · ${key}`,
     });
   };
 
-  appointments.forEach((appointment) => {
+  appointments.map(appointmentIdentity).forEach((appointment) => {
     appointment.pets.forEach((pet, index) => add({
+      customerId: appointment.customerId,
+      petId: pet.petId,
       petName: pet.petName,
       petType: pet.petType,
       petBreed: pet.petBreed,
@@ -35,15 +38,19 @@ export function buildClinicalPatients(
     }));
   });
 
-  reservations.forEach((reservation) => add({
-    petName: reservation.petName,
+  reservations.map(reservationIdentity).forEach((reservation) => add({
+    customerId: reservation.customerId,
+      petId: reservation.petId,
+      petName: reservation.petName,
     petType: reservation.petType,
     petBreed: reservation.petBreed,
     ownerName: reservation.ownerName,
     ownerPhone: reservation.ownerPhone,
   }));
 
-  inpatients.forEach((patient) => add({
+  inpatients.map((patient) => inpatientIdentity(patient, appointments.map(appointmentIdentity))).forEach((patient) => add({
+    customerId: patient.customerId,
+    petId: patient.petId,
     petName: patient.petName,
     petType: patient.petType,
     petBreed: patient.petBreed,
@@ -57,9 +64,5 @@ export function buildClinicalPatients(
 }
 
 export function clinicalPatientKey(patient: ClinicalPatientSnapshot): string {
-  return `${normalize(patient.ownerPhone)}::${patient.petName.trim().toLowerCase()}`;
-}
-
-function normalize(phone: string): string {
-  return phone.replace(/\D/g, '');
+  return patient.petId ?? `PET-appt-${patient.appointmentId ?? ''}-${patient.appointmentPetIndex ?? 0}`;
 }

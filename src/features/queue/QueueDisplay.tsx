@@ -113,7 +113,7 @@ export default function QueueDisplay() {
             <button type="button" onClick={toggleFullscreen} className="rounded-xl border border-white/10 bg-white/5 p-3 text-slate-300 transition hover:bg-white/10 hover:text-white" aria-label={isFullscreen ? 'Keluar layar penuh' : 'Buka layar penuh'}>
               <Expand size={20} />
             </button>
-            <button type="button" onClick={() => setTab('queue')} className="rounded-xl border border-white/10 bg-white/5 p-3 text-slate-300 transition hover:bg-white/10 hover:text-white" aria-label="Kembali ke Command Center">
+            <button type="button" onClick={() => setTab('queue')} className="rounded-xl border border-white/10 bg-white/5 p-3 text-slate-300 transition hover:bg-white/10 hover:text-white" aria-label="Kembali ke Antrean Layanan">
               <LogOut size={20} />
             </button>
           </div>

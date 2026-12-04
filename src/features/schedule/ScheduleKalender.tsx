@@ -1,3 +1,4 @@
+import { useRbac } from '../../app/useRbac';
 import { useMemo, useState } from 'react';
 import { BellRing, Calendar, ChevronLeft, ChevronRight, Clock, HeartPulse, Plus, Scissors, Stethoscope, Syringe } from 'lucide-react';
 import { Reservation } from '../../types';
@@ -18,9 +19,12 @@ interface ScheduleKalenderProps {
 }
 
 export default function ScheduleKalender(props: ScheduleKalenderProps) {
-  const [mode, setMode] = useState<'grooming' | 'clinical'>('grooming');
+  const [requestedMode, setMode] = useState<'grooming' | 'clinical'>('grooming');
+  const { isTabAllowed } = useRbac();
+  const canUseClinical = isTabAllowed('appointments');
+  const mode = canUseClinical ? requestedMode : 'grooming';
   return <div className="space-y-4">
-    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-display text-base font-bold text-slate-900 dark:text-white">Kalender Operasional</h2><p className="text-[11px] text-slate-500">Kapasitas grooming dan agenda klinis tanpa menu kalender terpisah.</p></div><div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"><button type="button" onClick={() => setMode('grooming')} className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${mode === 'grooming' ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-300' : 'text-slate-500'}`}><Scissors size={14} /> Grooming</button><button type="button" onClick={() => setMode('clinical')} className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${mode === 'clinical' ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-300' : 'text-slate-500'}`}><Stethoscope size={14} /> Klinis</button></div></div>
+    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-display text-base font-bold text-slate-900 dark:text-white">Kalender Operasional</h2><p className="text-[11px] text-slate-500">Kapasitas grooming dan agenda klinis tanpa menu kalender terpisah.</p></div><div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 dark:bg-slate-800"><button type="button" onClick={() => setMode('grooming')} className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${mode === 'grooming' ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-300' : 'text-slate-500'}`}><Scissors size={14} /> Grooming</button>{canUseClinical && <button type="button" onClick={() => setMode('clinical')} className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-bold ${mode === 'clinical' ? 'bg-white text-brand-700 shadow-sm dark:bg-slate-700 dark:text-brand-300' : 'text-slate-500'}`}><Stethoscope size={14} /> Klinis</button>}</div></div>
     {mode === 'grooming' ? <GroomingSchedule {...props} /> : <ClinicalSchedule />}
   </div>;
 }

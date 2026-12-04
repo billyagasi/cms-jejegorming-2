@@ -1,3 +1,4 @@
+import { currentCustomer } from '../../data-layer/customers';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, CheckCircle2, Copy, HeartPulse, PawPrint, SearchCheck, ShieldCheck, Stethoscope, PartyPopper, Plus, UserRound } from 'lucide-react';
 import { Appointment, AppointmentPet, ClinicalService } from '../../types';
@@ -11,7 +12,7 @@ import SignaturePad from '../../components/common/SignaturePad';
 import { useAppConfig, useAppointments, useSaveAppointment, useAddActivityLog, useAddNotificationLog } from '../../data-layer/hooks';
 import { useAppStore } from '../../app/store';
 import { pushToast } from '../../components/ui/toastStore';
-import { copyToClipboard, formatDayDateID, formatRupiah, todayISO } from '../../lib/format';
+import { generateId, copyToClipboard, formatDayDateID, formatRupiah, todayISO } from '../../lib/format';
 import { DraftApptPet, MAX_PETS, ACCOMMODATIONS, createDraftApptPet, toApptPet } from './appointmentData';
 import { PetIdentityCard } from './PetIdentityCard';
 import AnamnesaCard from './AnamnesaCard';
@@ -51,10 +52,11 @@ export default function AppointmentPortal() {
   const services = config?.clinicalServices ?? [];
 
   // --- Pemilik ---
-  const [ownerName, setOwnerName] = useState('');
-  const [ownerPhone, setOwnerPhone] = useState('');
-  const [ownerAddress, setOwnerAddress] = useState('');
-  const [ownerEmail, setOwnerEmail] = useState('');
+  const [account] = useState(currentCustomer);
+  const [ownerName, setOwnerName] = useState(account?.name ?? '');
+  const [ownerPhone, setOwnerPhone] = useState(account?.phone ?? '');
+  const [ownerAddress, setOwnerAddress] = useState(account?.address ?? '');
+  const [ownerEmail, setOwnerEmail] = useState(account?.email ?? '');
   const [ownerCallPreference, setOwnerCallPreference] = useState('');
   const [ownerProfession, setOwnerProfession] = useState('');
 
@@ -72,6 +74,7 @@ export default function AppointmentPortal() {
   const [isConsented, setIsConsented] = useState(false);
   const [signatureData, setSignatureData] = useState<string | undefined>(undefined);
   const [errorText, setErrorText] = useState('');
+  const [ticketId, setTicketId] = useState(() => generateId('appt'));
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submittedAppointment, setSubmittedAppointment] = useState<Appointment | null>(null);
   const selectedService = services.find((service) => service.name === selectedServiceName) ?? null;
@@ -121,25 +124,7 @@ export default function AppointmentPortal() {
   };
 
   // --- Phone lookup ---
-  const handleOwnerPhoneChange = (val: string) => {
-    setOwnerPhone(val);
-    const digits = val.replace(/[^0-9]/g, '');
-    if (digits.length >= 8) {
-      const match = appointments.find((res) => {
-        const resDigits = (res.ownerPhone || '').replace(/[^0-9]/g, '');
-        return resDigits.startsWith(digits) || (resDigits.length >= 8 && digits.startsWith(resDigits.substring(0, 8)));
-      });
-      if (match) {
-        setOwnerName(match.ownerName || '');
-        setOwnerAddress(match.ownerAddress !== 'Belum diisi' ? match.ownerAddress || '' : '');
-        setOwnerEmail(match.ownerEmail !== 'Belum diisi' ? match.ownerEmail || '' : '');
-        setOwnerPhone(match.ownerPhone || '');
-        setOwnerCallPreference(match.ownerCallPreference || '');
-        setOwnerProfession(match.ownerProfession || '');
-        if (match.signatureData) setSignatureData(match.signatureData);
-      }
-    }
-  };
+
 
   const handleAddPet = () => {
     if (pets.length >= MAX_PETS) {
@@ -223,7 +208,8 @@ export default function AppointmentPortal() {
 
     const apptPets: AppointmentPet[] = pets.map(toApptPet);
     const appointment: Appointment = {
-      id: `appt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      customerId: account?.id,
+      id: ticketId,
       ownerName: ownerName.trim(),
       ownerPhone: ownerPhone.trim(),
       ownerAddress: ownerAddress.trim() || '-',
@@ -275,10 +261,11 @@ export default function AppointmentPortal() {
           message: `[WA] Halo Kak ${appointment.ownerName}! Registrasi ${appointment.service?.name} dengan ${appointment.doctorName} untuk ${appointment.pets.map((p) => p.petName).join(', ')} telah terdaftar pada ${formatDayDateID(appointment.date)} jam ${appointment.timeSlot}. Mohon datang 10 menit lebih awal. Terima kasih! 🩺🐾`,
           timestamp: new Date().toISOString(),
           channel: 'WhatsApp',
-          status: 'Delivered',
+          status: 'Simulated',
         });
 
         setSubmittedAppointment(appointment);
+        setTicketId(generateId('appt'));
         setSubmitSuccess(true);
         // Reset wizard
         setCurrentStep(0);
@@ -357,7 +344,7 @@ export default function AppointmentPortal() {
                 <Input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="email@contoh.com" />
               </Field>
               <Field label="No. WhatsApp" required hint="≥ 8 digit: data terisi otomatis jika pernah terdaftar">
-                <Input type="tel" value={ownerPhone} onChange={(e) => handleOwnerPhoneChange(e.target.value)} placeholder="081234567890" />
+                <Input type="tel" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="081234567890" />
               </Field>
               <Field label="Pekerjaan" className="md:col-span-2">
                 <Input value={ownerProfession} onChange={(e) => setOwnerProfession(e.target.value)} placeholder="Pekerjaan Anda (opsional)" />
@@ -482,6 +469,11 @@ export default function AppointmentPortal() {
         {currentStep === 4 && (
           <div className="animate-slide-up space-y-4">
             {pets.map((pet, idx) => (
+              <div key={idx} className="space-y-2">
+                {!!account?.pets.length && <Select aria-label="Pilih hewan terdaftar" value={pet.petId ?? ''} onChange={(e) => {
+                  const selected = account.pets.find((item) => item.id === e.target.value);
+                  setPets((list) => list.map((item, index) => index === idx ? { ...item, petId: selected?.id, petName: selected?.name ?? '', petType: selected?.species ?? 'Kucing', petBreed: selected?.breed ?? '', healthNotes: selected?.allergy ?? '' } : item));
+                }}><option value="">Hewan baru</option>{account.pets.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.id}</option>)}</Select>}
               <PetIdentityCard
                 key={idx}
                 pet={pet}
@@ -492,7 +484,7 @@ export default function AppointmentPortal() {
                 onChange={updatePet}
                 onRemove={handleRemovePet}
                 onError={showError}
-              />
+              /></div>
             ))}
             {pets.length < MAX_PETS && (
               <button

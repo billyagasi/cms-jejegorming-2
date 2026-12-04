@@ -103,7 +103,7 @@ export function useNotificationEngine() {
         message: finalMessage,
         timestamp: new Date().toISOString(),
         channel: 'WhatsApp',
-        status: 'Delivered',
+        status: 'Simulated',
       };
 
       addLog.mutate(newLog);
@@ -142,7 +142,7 @@ export function useNotificationEngine() {
         message: collectiveMessage,
         timestamp: new Date().toISOString(),
         channel: 'WhatsApp',
-        status: 'Delivered',
+        status: 'Simulated',
       };
 
       addLog.mutate(newLog);

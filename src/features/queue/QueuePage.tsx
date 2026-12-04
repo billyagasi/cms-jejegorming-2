@@ -104,7 +104,7 @@ export default function QueuePage({
     const now = new Date();
     const groups: Record<string, Reservation[]> = {};
     reservations.forEach((res) => {
-      const key = `${res.ownerPhone.trim()}_${res.petName.trim()}`.toLowerCase();
+      const key = res.petId ?? res.id;
       (groups[key] ||= []).push(res);
     });
     const list: {

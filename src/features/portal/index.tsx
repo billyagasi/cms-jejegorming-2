@@ -1,3 +1,5 @@
+import { currentCustomer } from '../../data-layer/customers';
+import { generateId as newId } from '../../lib/format';
 import { useState, useEffect, useMemo } from 'react';
 import { CheckCircle2, Plus, DoorOpen, PartyPopper } from 'lucide-react';
 import { Reservation, GroomingStep, PetType } from '../../types';
@@ -50,10 +52,11 @@ export default function PortalPage() {
   );
 
   // --- Owner & schedule ---
-  const [ownerName, setOwnerName] = useState('');
-  const [ownerPhone, setOwnerPhone] = useState('');
-  const [ownerAddress, setOwnerAddress] = useState('');
-  const [ownerEmail, setOwnerEmail] = useState('');
+  const [account] = useState(currentCustomer);
+  const [ownerName, setOwnerName] = useState(account?.name ?? '');
+  const [ownerPhone, setOwnerPhone] = useState(account?.phone ?? '');
+  const [ownerAddress, setOwnerAddress] = useState(account?.address ?? '');
+  const [ownerEmail, setOwnerEmail] = useState(account?.email ?? '');
   const [ownerCallPreference, setOwnerCallPreference] = useState('');
   const [ownerProfession, setOwnerProfession] = useState('');
   const [transportMode, setTransportMode] = useState('Antar Sendiri');
@@ -72,6 +75,7 @@ export default function PortalPage() {
 
   // --- Submit state ---
   const [errorText, setErrorText] = useState('');
+  const [bookingId, setBookingId] = useState(() => newId('BKG'));
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   // Init pets & jadwal
@@ -126,25 +130,7 @@ export default function PortalPage() {
   };
 
   // --- Phone lookup ---
-  const handleOwnerPhoneChange = (val: string) => {
-    setOwnerPhone(val);
-    const digits = val.replace(/[^0-9]/g, '');
-    if (digits.length >= 8) {
-      const match = reservations.find((res) => {
-        const resDigits = (res.ownerPhone || '').replace(/[^0-9]/g, '');
-        return resDigits.startsWith(digits) || (resDigits.length >= 8 && digits.startsWith(resDigits.substring(0, 8)));
-      });
-      if (match) {
-        setOwnerName(match.ownerName || '');
-        setOwnerAddress(match.ownerAddress !== 'Belum diisi' ? match.ownerAddress || '' : '');
-        setOwnerEmail(match.ownerEmail !== 'Belum diisi' ? match.ownerEmail || '' : '');
-        setOwnerPhone(match.ownerPhone || '');
-        setOwnerCallPreference(match.ownerCallPreference || '');
-        setOwnerProfession(match.ownerProfession || '');
-        if (match.signatureData) setSignatureData(match.signatureData);
-      }
-    }
-  };
+
 
   // --- Pet handlers ---
   const handleAddNewPet = () => {
@@ -260,6 +246,7 @@ export default function PortalPage() {
       return showError('Mohon berikan tanda tangan digital Anda pada area tanda tangan yang disediakan sebelum mengirim form.');
     }
 
+    const customerId = account?.id ?? newId('CUS');
     const newReservations: Reservation[] = pets.map((p) => {
       const pkgPrice = packages.find((pkg) => pkg.name === p.packageType)?.price || 0;
       const getPic = (sid: string) => stepPJPresets.find((pj) => pj.id === sid)?.defaultPic || '';
@@ -272,7 +259,8 @@ export default function PortalPage() {
       ];
 
       return {
-        id: `res-mandiri-${Math.floor(1000 + Math.random() * 9000)}`,
+        id: `res-mandiri-${bookingId}-${p.id}`,
+        customerId, bookingId, petId: p.petId,
         ownerName: ownerName.trim(),
         ownerPhone: ownerPhone.trim(),
         ownerAddress: ownerAddress.trim() || 'Alamat tidak diinput (Mandiri)',
@@ -319,6 +307,7 @@ export default function PortalPage() {
           });
         });
         notifyPortalBooking(newReservations);
+        setBookingId(newId('BKG'));
         setSubmitSuccess(true);
         setPortalPrefill(null);
         // Reset wizard
@@ -398,7 +387,7 @@ export default function PortalPage() {
                 <Input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="email@contoh.com" />
               </Field>
               <Field label="No. WhatsApp" required hint="≥ 8 digit: data terisi otomatis jika pernah terdaftar">
-                <Input type="tel" value={ownerPhone} onChange={(e) => handleOwnerPhoneChange(e.target.value)} placeholder="081234567890" />
+                <Input type="tel" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="081234567890" />
               </Field>
               <Field label="Pekerjaan" className="md:col-span-2">
                 <Input value={ownerProfession} onChange={(e) => setOwnerProfession(e.target.value)} placeholder="Pekerjaan Anda (opsional)" />
@@ -474,6 +463,11 @@ export default function PortalPage() {
         {currentStep === 2 && (
           <div className="animate-slide-up space-y-4">
             {pets.map((pet, idx) => (
+              <div key={idx} className="space-y-2">
+                {!!account?.pets.length && <Select aria-label="Pilih hewan terdaftar" value={pet.petId ?? ''} onChange={(e) => {
+                  const selected = account.pets.find((item) => item.id === e.target.value);
+                  setPets((list) => list.map((item, index) => index === idx ? { ...item, petId: selected?.id, petName: selected?.name ?? '', petType: selected?.species ?? 'Kucing', petBreed: selected?.breed ?? '', healthNotes: selected?.allergy ?? '' } : item));
+                }}><option value="">Hewan baru</option>{account.pets.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.id}</option>)}</Select>}
               <PetDraftCard
                 key={pet.id}
                 pet={pet}
@@ -481,13 +475,12 @@ export default function PortalPage() {
                 packages={packages}
                 addons={addons}
                 vaccines={vaccineOptions}
-                reservations={reservations}
                 canRemove={pets.length > 1}
                 onChange={updatePetField}
                 onToggleAddon={handleAddonToggleForPet}
                 onAddonQty={handleAddonQtyForPet}
                 onRemove={handleRemovePet}
-              />
+              /></div>
             ))}
             <button
               type="button"

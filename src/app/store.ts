@@ -2,6 +2,12 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
 export type TabId =
+  | 'home'
+  | 'hotel'
+  | 'shop'
+  | 'documents'
+  | 'backoffice'
+  | 'workforce'
   | 'portal'
   | 'appointment'
   | 'tracker'
@@ -56,7 +62,7 @@ interface AppState {
 export const useAppStore = create<AppState>()(
   persist(
     (set) => ({
-      currentTab: 'portal',
+      currentTab: 'home',
       setTab: (tab) => set({ currentTab: tab }),
 
       isNavMenuOpen: false,

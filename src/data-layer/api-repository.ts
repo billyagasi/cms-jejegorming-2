@@ -1,3 +1,4 @@
+import { paymentBalance, paymentHistory, type PaymentEntry } from './payments';
 import { AppRepository } from './repository';
 import {
   Reservation,
@@ -56,6 +57,8 @@ export class ApiRepository implements AppRepository {
   saveAppointment(): Promise<void> {
     return Promise.reject(new Error('ApiRepository belum diimplementasikan (Phase 2).'));
   }
+  linkPatient(): Promise<void> { return Promise.reject(new Error('Pemetaan pasien API belum tersedia.')); }
+  amendAppointment(): Promise<void> { return Promise.reject(new Error('Amendment API belum tersedia.')); }
   deleteAppointment(): Promise<void> {
     return Promise.reject(new Error('ApiRepository belum diimplementasikan (Phase 2).'));
   }
@@ -107,6 +110,9 @@ export class ApiRepository implements AppRepository {
   getInventory() {
     return this.request<InventoryItem[]>('/api/inventory');
   }
+  getStockMovements() {
+    return Promise.reject(new Error('Stock ledger API belum diimplementasikan.'));
+  }
   saveInventoryItem(): Promise<void> {
     return Promise.reject(new Error('ApiRepository belum diimplementasikan (Phase 2).'));
   }
@@ -124,6 +130,9 @@ export class ApiRepository implements AppRepository {
   }
   getPosTransactions() {
     return this.request<POSGroomingTransaction[]>('/api/pos-transactions');
+  }
+  recordPayment(): Promise<void> {
+    return Promise.reject(new Error('Pembayaran API belum tersedia.'));
   }
   savePosTransaction(): Promise<void> {
     return Promise.reject(new Error('ApiRepository belum diimplementasikan (Phase 2).'));

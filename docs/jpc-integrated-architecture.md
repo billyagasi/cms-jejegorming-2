@@ -4,7 +4,7 @@
 
 CMS ini menjadi aplikasi utama. Fitur dari `JPC-Electronic-Medical-Record-main` tidak dipasang sebagai aplikasi atau menu paralel. Setiap kapabilitas masuk ke alur yang sudah dimiliki CMS:
 
-- Antrean grooming dan klinik memakai satu **Command Center Operasional**.
+- Antrean grooming dan klinik memakai satu **Antrean Layanan**.
 - Kalender grooming dan klinik memakai satu **Kalender Operasional** dengan mode konteks.
 - Reminder grooming, booster, rawat jalan, rawat inap, dan pascaoperasi memakai satu **Reminder & Follow-up**.
 - Semua kejadian klinis muncul pada satu **Rekam Medis & Profil** pasien.

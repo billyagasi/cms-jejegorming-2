@@ -9,6 +9,7 @@ export const MAX_REASONS = 2;
 export const MAX_PETS = 2;
 
 export interface DraftApptPet {
+  petId?: string;
   petName: string;
   petType: PetType;
   petBreed: string;
@@ -40,6 +41,7 @@ export function createDraftApptPet(vaccines: string[]): DraftApptPet {
 
 export function toApptPet(draft: DraftApptPet): AppointmentPet {
   return {
+    petId: draft.petId,
     petName: draft.petName.trim(),
     petType: draft.petType,
     petBreed: draft.petBreed.trim() || 'Domestik / Mix',

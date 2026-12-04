@@ -1,3 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
+import { localOperations } from '../../data-layer';
+import StaffActionButton from '../../app/StaffActionButton';
+import { paymentBalance, paymentHistory } from '../../data-layer/payments';
 import { useMemo, useState } from 'react';
 import { BarChart3, Lock, LogOut, Download, Wallet } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -17,6 +21,7 @@ const PIE_COLORS = ['#0d9488', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5
 
 export default function ReportsPage() {
   const { isOwnerAuthenticated, loginOwner, logoutOwner } = useOwnerSession();
+  const { data: management } = useQuery({ queryKey: ['management-summary'], enabled: isOwnerAuthenticated, queryFn: () => localOperations().managementSummary() });
   const { data: reservations = [] } = useReservations();
   const { data: posTransactions = [] } = usePosTransactions();
 
@@ -61,22 +66,32 @@ export default function ReportsPage() {
     return sum + Math.max(0, base + addOns - (r.discountApplied || 0));
   }, 0);
   const discounts = completed.reduce((s, r) => s + (r.discountApplied || 0), 0);
-  const posRevenue = posTransactions
-    .filter((tx) => {
-      const d = tx.timestamp.substring(0, 10);
-      if (period === 'daily') return d === todayISO();
-      if (period === 'weekly') {
-        const weekAgo = new Date();
-        weekAgo.setDate(weekAgo.getDate() - 7);
-        return d >= weekAgo.toISOString().split('T')[0];
-      }
-      if (period === 'monthly') return d.startsWith(todayISO().substring(0, 7));
-      if (period === 'yearly') return d.startsWith(todayISO().substring(0, 4));
-      return true;
-    })
-    .reduce((s, tx) => s + tx.totalTransaction, 0);
+  const inReportPeriod = (timestamp: string) => {
+    const day = timestamp.length === 10 ? timestamp : todayISO(new Date(timestamp));
+    const today = todayISO();
+    if (period === 'daily') return day === today;
+    if (period === 'weekly') {
+      const start = new Date();
+      start.setDate(start.getDate() - 7);
+      return day >= todayISO(start) && day <= today;
+    }
+    if (period === 'monthly') return day.startsWith(today.slice(0, 7));
+    if (period === 'yearly') return day.startsWith(today.slice(0, 4));
+    return true;
+  };
+  const payments = posTransactions.flatMap((tx) => paymentHistory(tx).filter((entry) => inReportPeriod(entry.timestamp)).map((entry) => ({
+    Invoice: tx.id, Pelanggan: tx.ownerName, Waktu: entry.timestamp, Jenis: entry.kind, Metode: entry.method,
+    Penerimaan: entry.kind === 'payment' ? entry.amount : -entry.amount, Petugas: entry.actor, Alasan: entry.reason,
+  })));
+  const posRevenue = payments.reduce((sum, entry) => sum + entry.Penerimaan, 0);
 
-  const grossRevenue = revenue + posRevenue;
+  const invoicePeriod = posTransactions.filter((tx) => inReportPeriod(tx.timestamp) && !paymentBalance(tx).voided);
+  const billed = invoicePeriod.reduce((sum, tx) => sum + tx.totalTransaction, 0);
+  const outstanding = invoicePeriod.reduce((sum, tx) => sum + paymentBalance(tx).due, 0);
+  const refunds = payments.filter((entry) => entry.Jenis === 'refund' || entry.Jenis === 'void').reduce((sum, entry) => sum - entry.Penerimaan, 0);
+  const receivedPurchases = management?.purchases.filter((item) => inReportPeriod(item.date)).reduce((sum, item) => sum + item.cost, 0) ?? 0;
+  const issuedPayroll = management?.payroll.filter((item) => inReportPeriod(item.date)).reduce((sum, item) => sum + item.cost, 0) ?? 0;
+
   const maxSpend = Math.max(...completed.map((r) => r.price), 0);
   const minSpend = completed.length ? Math.min(...completed.map((r) => r.price)) : 0;
 
@@ -127,7 +142,7 @@ export default function ReportsPage() {
     const ws = XLSX.utils.json_to_sheet(rows);
     XLSX.utils.book_append_sheet(wb, ws, 'Transaksi Grooming');
     const wsPos = XLSX.utils.json_to_sheet(
-      posTransactions.map((t) => ({
+      posTransactions.filter((t) => inReportPeriod(t.timestamp)).map((t) => ({
         ID: t.id,
         Waktu: t.timestamp,
         Pelanggan: t.ownerName,
@@ -139,6 +154,7 @@ export default function ReportsPage() {
       }))
     );
     XLSX.utils.book_append_sheet(wb, wsPos, 'Transaksi POS');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(payments), 'Penerimaan POS');
     XLSX.writeFile(wb, `laporan_keuangan_${period}_${todayISO()}.xlsx`);
   };
 
@@ -193,9 +209,9 @@ export default function ReportsPage() {
               { id: 'all', label: 'Semua' },
             ]}
           />
-          <Button variant="secondary" size="sm" onClick={handleExportXLSX}>
+          <StaffActionButton action="export" variant="secondary" size="sm" onClick={handleExportXLSX}>
             <Download size={13} /> XLSX
-          </Button>
+          </StaffActionButton>
           <Button variant="outline-danger" size="sm" onClick={logoutOwner}>
             <LogOut size={13} /> Keluar
           </Button>
@@ -205,9 +221,22 @@ export default function ReportsPage() {
       {/* KPI */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Sesi Grooming Selesai" value={completed.length} tone="brand" hint={`${filtered.length} reservasi periode ini`} />
-        <StatCard label="Omzet Grooming" value={formatRupiah(revenue)} tone="emerald" />
-        <StatCard label="Omzet POS Kasir" value={formatRupiah(posRevenue)} tone="sky" icon={<Wallet size={18} />} />
-        <StatCard label="Total Omzet Kotor" value={formatRupiah(grossRevenue)} tone="amber" hint={`Diskon loyalitas: ${formatRupiah(discounts)}`} />
+        <StatCard label="Nilai Layanan Grooming" value={formatRupiah(revenue)} tone="emerald" hint="Berdasarkan sesi selesai" />
+        <StatCard label="Penerimaan POS" value={formatRupiah(posRevenue)} tone="sky" icon={<Wallet size={18} />} />
+        <StatCard label="Diskon Grooming" value={formatRupiah(discounts)} tone="amber" />
+      </div>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Tagihan POS aktif" value={formatRupiah(billed)} tone="brand" />
+        <StatCard label="Sisa tagihan aktif" value={formatRupiah(outstanding)} tone="amber" />
+        <StatCard label="Refund dan void" value={formatRupiah(refunds)} tone="sky" />
+        <StatCard label="Belanja barang diterima" value={formatRupiah(receivedPurchases)} tone="brand" />
+        <StatCard label="Payroll terbit" value={formatRupiah(issuedPayroll)} tone="amber" />
+        <StatCard label="Kas POS dikurangi belanja dan payroll" value={formatRupiah(posRevenue - receivedPurchases - issuedPayroll)} tone="sky" />
+        <StatCard label="Estimasi nilai stok saat ini" value={formatRupiah(management?.stockValue ?? 0)} tone="brand" hint={`${management?.lowStock ?? 0} barang stok minimum`} />
+        <StatCard label="Absensi shift lengkap" value={management?.shifts.filter((item) => item.attended && inReportPeriod(item.date)).length ?? 0} tone="emerald" />
+        <StatCard label="Penitipan selesai" value={management?.hotel.filter((item) => item.status === 'Checked Out' && inReportPeriod(item.date)).length ?? 0} tone="brand" />
+        <StatCard label="Pesanan Shop diserahkan" value={management?.shop.filter((item) => item.status === 'Diserahkan' && inReportPeriod(item.date)).length ?? 0} tone="emerald" />
       </div>
 
       {/* Charts */}

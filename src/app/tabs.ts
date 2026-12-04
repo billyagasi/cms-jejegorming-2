@@ -1,5 +1,5 @@
 import {
-  DoorOpen,
+  DoorOpen, Hotel, FileText, Users,
   ShoppingBag,
   ListChecks,
   Layers,
@@ -36,16 +36,21 @@ export const TAB_GROUPS: TabGroup[] = [
   {
     label: 'Beranda',
     tabs: [
+      { id: 'home', label: 'Beranda Pelanggan', icon: DoorOpen },
       { id: 'portal', label: 'Reservasi Mandiri', icon: DoorOpen },
       { id: 'appointment', label: 'Layanan Khusus', icon: Stethoscope },
-      { id: 'tracker', label: 'Cek Status & Rekam Medis', icon: SearchCheck },
+      { id: 'tracker', label: 'Cek Status Booking', icon: SearchCheck },
+      { id: 'hotel', label: 'Hotel Hewan', icon: Hotel },
+      { id: 'shop', label: 'Pet Shop', icon: ShoppingBag },
+      { id: 'documents', label: 'Riwayat & Dokumen', icon: FileText },
       { id: 'pos', label: 'POS Kasir', icon: ShoppingBag },
     ],
   },
   {
     label: 'Antrean & Proses',
     tabs: [
-      { id: 'queue', label: 'Command Center', icon: ListChecks },
+      { id: 'queue', label: 'Antrean Layanan', icon: ListChecks },
+      { id: 'appointments', label: 'Antrean Klinik', icon: Stethoscope },
       { id: 'queueDisplay', label: 'Layar Antrean TV', icon: MonitorPlay },
       { id: 'inpatients', label: 'Rawat Inap', icon: BedDouble },
       { id: 'surgeries', label: 'Operasi & Bedah', icon: HeartPulse },
@@ -68,6 +73,8 @@ export const TAB_GROUPS: TabGroup[] = [
       { id: 'setup', label: 'Database Master', icon: Database },
       { id: 'laporan', label: 'Keuangan & Komisi', icon: BarChart3 },
       { id: 'inventaris', label: 'Inventaris Stok', icon: Package },
+      { id: 'backoffice', label: 'Pembelian & Stok', icon: Package },
+      { id: 'workforce', label: 'Staf & Membership', icon: Users },
       { id: 'activityLogs', label: 'Log Aktivitas', icon: History },
     ],
   },
@@ -78,4 +85,4 @@ export const TAB_LABELS: Record<TabId, string> = Object.fromEntries(
 ) as Record<TabId, string>;
 
 /** Tab yang bisa diakses tanpa login backoffice */
-export const PUBLIC_TABS: TabId[] = ['portal', 'appointment', 'tracker'];
+export const PUBLIC_TABS: TabId[] = ['home', 'portal', 'appointment', 'tracker', 'hotel', 'shop', 'documents'];

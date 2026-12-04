@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { Reservation, GroomingStep, ResumeGrooming, SelectedAddOn, ReservationMaterial } from '../../types';
-import { useReservations, useSaveReservation, useDeleteReservation, useAddActivityLog, useInventory, useSaveInventoryItem } from '../../data-layer/hooks';
+import { useReservations, useSaveReservation, useDeleteReservation, useAddActivityLog } from '../../data-layer/hooks';
 import { useAppStore } from '../../app/store';
 import { useNotificationEngine } from '../notifications/useNotificationEngine';
 import { pushToast } from '../../components/ui/toastStore';
@@ -11,35 +11,8 @@ export function useReservationActions() {
   const saveReservation = useSaveReservation();
   const deleteReservation = useDeleteReservation();
   const addActivityLog = useAddActivityLog();
-  const { data: inventory = [] } = useInventory();
-  const saveInventory = useSaveInventoryItem();
   const { triggerNotification } = useNotificationEngine();
   const session = useAppStore((s) => s.session);
-
-  /**
-   * Terapkan delta pemakaian material grooming ke stok Inventaris.
-   * Delta = (pemakaian baru) − (snapshot lama) — aman dari double-deduction.
-   */
-  const applyMaterialDeltas = useCallback(
-    (prev: ReservationMaterial[] | undefined, next: ReservationMaterial[]) => {
-      const deltas = new Map<string, number>();
-      (prev || []).forEach((m) => {
-        if (!m.itemId) return;
-        deltas.set(m.itemId, (deltas.get(m.itemId) || 0) - m.quantity);
-      });
-      next.forEach((m) => {
-        if (!m.itemId) return;
-        deltas.set(m.itemId, (deltas.get(m.itemId) || 0) + m.quantity);
-      });
-      deltas.forEach((delta, itemId) => {
-        if (delta === 0) return;
-        const inv = inventory.find((i) => i.id === itemId);
-        if (!inv) return;
-        saveInventory.mutate({ ...inv, stock: Math.max(0, inv.stock - delta), lastUpdated: new Date().toISOString().split('T')[0] });
-      });
-    },
-    [inventory, saveInventory]
-  );
 
   const log = useCallback(
     (action: string, targetId: string, targetName: string, details: string) => {
@@ -61,9 +34,9 @@ export function useReservationActions() {
   const startGrooming = useCallback(
     (id: string) => {
       const target = reservations.find((r) => r.id === id);
-      if (!target) return;
+      if (!target || target.status === 'Cancelled') return;
       const nextSteps = target.steps.map((step, i) =>
-        i === 0 ? { ...step, status: 'ongoing' as const, updatedAt: new Date().toISOString() } : step
+        i === 0 ? { ...step, status: 'ongoing' as const, startedAt: step.startedAt ?? new Date().toISOString(), updatedAt: new Date().toISOString() } : step
       );
       saveReservation.mutate(
         { ...target, status: 'In_Progress', steps: nextSteps },
@@ -115,37 +88,23 @@ export function useReservationActions() {
     [reservations, deleteReservation, log]
   );
 
-  /** Update status satu step; recompute status keseluruhan + auto resume + notifikasi. */
+  /** Update status satu step; recompute status keseluruhan + notifikasi. */
   const updateStepStatus = useCallback(
     (resId: string, stepId: string, newStatus: GroomingStep['status']) => {
       const target = reservations.find((r) => r.id === resId);
-      if (!target) return;
+      if (!target || target.status === 'Cancelled') return;
       const nextSteps = target.steps.map((step) =>
-        step.id === stepId ? { ...step, status: newStatus, updatedAt: new Date().toISOString() } : step
+        step.id === stepId ? { ...step, status: newStatus, startedAt: newStatus === 'pending' ? undefined : step.startedAt ?? new Date().toISOString(), finishedAt: newStatus === 'completed' ? step.finishedAt ?? new Date().toISOString() : undefined, updatedAt: new Date().toISOString() } : step
       );
 
       let overall: Reservation['status'] = target.status;
-      const allDone = nextSteps.every((s) => s.status === 'completed');
+      const allDone = nextSteps.length > 0 && nextSteps.every((s) => s.status === 'completed');
       const anyOngoing = nextSteps.some((s) => s.status === 'ongoing');
       if (allDone) overall = 'Completed';
       else if (anyOngoing || nextSteps.some((s) => s.status === 'completed')) overall = 'In_Progress';
 
-      // Auto-inject resume default saat seluruh step selesai & belum ada resume
-      let resume = target.resume;
-      if (allDone && !resume) {
-        resume = {
-          weight: undefined,
-          skinCondition: 'Bersih & sehat',
-          hairCondition: 'Sehat berkilau',
-          earCondition: 'Bersih',
-          nailCondition: 'Sudah digunting rapi',
-          groomingNotes: 'Seluruh tahapan grooming telah diselesaikan sesuai SOP.',
-          recommendations: 'Disarankan grooming rutin kembali 3-4 minggu berikutnya.',
-        };
-      }
-
       saveReservation.mutate(
-        { ...target, status: overall, steps: nextSteps, ...(resume ? { resume } : {}) },
+        { ...target, status: overall, steps: nextSteps },
         {
           onSuccess: () => {
             const stepName = target.steps.find((s) => s.id === stepId)?.name;
@@ -165,7 +124,7 @@ export function useReservationActions() {
   const updateStepPic = useCallback(
     (resId: string, stepId: string, newPic: string) => {
       const target = reservations.find((r) => r.id === resId);
-      if (!target) return;
+      if (!target || target.status === 'Cancelled') return;
       const nextSteps = target.steps.map((step) => (step.id === stepId ? { ...step, pic: newPic } : step));
       saveReservation.mutate({ ...target, steps: nextSteps });
     },
@@ -190,32 +149,29 @@ export function useReservationActions() {
       photoUrl?: string,
       newAddOns?: SelectedAddOn[],
       newPackageType?: string,
-      newMaterials?: ReservationMaterial[]
+      newMaterials?: ReservationMaterial[],
+      steps?: GroomingStep[]
     ) => {
       const target = reservations.find((r) => r.id === resId);
       if (!target) return;
       const payload: Reservation = {
         ...target,
         resume: resumeBody,
+        ...(steps ? { steps } : {}),
         ...(newPrice !== undefined ? { price: newPrice } : {}),
         ...(photoUrl !== undefined ? { photoUrl } : {}),
         ...(newAddOns ? { addOns: newAddOns } : {}),
         ...(newPackageType ? { packageType: newPackageType } : {}),
         ...(newMaterials ? { materialsUsed: newMaterials } : {}),
       };
-      // Delta stok material (sebelum update snapshot di reservation)
-      if (newMaterials) {
-        applyMaterialDeltas(target.materialsUsed, newMaterials);
-      }
       saveReservation.mutate(payload, {
         onSuccess: () => {
           log('Simpan Resume', resId, target.petName, `Resume grooming diterbitkan untuk ${target.petName}`);
-          triggerNotification(resId, target.petName, target.ownerName, target.ownerPhone, 'Grooming_Completed');
           pushToast({ tone: 'success', title: 'Resume Tersimpan', message: `Resume grooming ${target.petName} berhasil diterbitkan.` });
         },
       });
     },
-    [reservations, saveReservation, log, triggerNotification, applyMaterialDeltas]
+    [reservations, saveReservation, log, triggerNotification]
   );
 
   return { startGrooming, cancelReservation, removeReservation, updateStepStatus, updateStepPic, updateTransportMode, saveResume };

@@ -1,3 +1,4 @@
+import { useAppStore } from '../app/store';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getRepository } from '.';
 import {
@@ -51,7 +52,7 @@ export function useSaveReservation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (res: Reservation) => getRepository().saveReservation(res),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.reservations }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.reservations }), qc.invalidateQueries({ queryKey: queryKeys.inventory })]),
   });
 }
 
@@ -87,7 +88,7 @@ export function useSaveAppointment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (appointment: Appointment) => getRepository().saveAppointment(appointment),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.appointments }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.appointments }), qc.invalidateQueries({ queryKey: queryKeys.inventory })]),
   });
 }
 
@@ -115,7 +116,7 @@ export function useSaveInpatient() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (inpatient: Inpatient) => getRepository().saveInpatient(inpatient),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.inpatients }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.inpatients }), qc.invalidateQueries({ queryKey: queryKeys.inventory })]),
   });
 }
 
@@ -140,7 +141,7 @@ export function useSaveSurgery() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (surgery: Surgery) => getRepository().saveSurgery(surgery),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.surgeries }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.surgeries }), qc.invalidateQueries({ queryKey: queryKeys.inventory })]),
   });
 }
 
@@ -165,7 +166,7 @@ export function useSaveVaccination() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (record: VaccinationRecord) => getRepository().saveVaccination(record),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.vaccinations }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.vaccinations }), qc.invalidateQueries({ queryKey: queryKeys.clinicalFollowUps }), qc.invalidateQueries({ queryKey: queryKeys.inventory })]),
   });
 }
 
@@ -173,7 +174,7 @@ export function useDeleteVaccination() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => getRepository().deleteVaccination(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.vaccinations }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.vaccinations }), qc.invalidateQueries({ queryKey: queryKeys.clinicalFollowUps })]),
   });
 }
 
@@ -236,10 +237,16 @@ export function useInventory() {
   return useQuery({ queryKey: queryKeys.inventory, queryFn: () => getRepository().getInventory() });
 }
 
+export function useStockMovements() {
+  return useQuery({ queryKey: [...queryKeys.inventory, 'movements'], queryFn: () => getRepository().getStockMovements() });
+}
+
 export function useSaveInventoryItem() {
+  const pic = useAppStore((state) => state.session?.username);
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (item: InventoryItem) => getRepository().saveInventoryItem(item),
+    mutationFn: ({ item, expectedStock }: { item: InventoryItem; expectedStock?: number }) =>
+      getRepository().saveInventoryItem(item, pic, expectedStock),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.inventory }),
   });
 }
@@ -296,7 +303,7 @@ export function useSavePosTransaction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (tx: POSGroomingTransaction) => getRepository().savePosTransaction(tx),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.posTransactions }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['service-charges'] }), qc.invalidateQueries({ queryKey: ['shop'] }),qc.invalidateQueries({ queryKey: queryKeys.posTransactions }), qc.invalidateQueries({ queryKey: queryKeys.inventory }), qc.invalidateQueries({ queryKey: queryKeys.appointments })]),
   });
 }
 

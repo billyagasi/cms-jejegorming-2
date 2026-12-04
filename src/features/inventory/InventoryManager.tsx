@@ -9,7 +9,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import Tabs from '../../components/ui/Tabs';
 import { Field, Input, Select } from '../../components/ui/Input';
 import { StatCard } from '../../components/ui/Section';
-import { useAppConfig, useInventory, useSaveInventoryItem, useDeleteInventoryItem, useAddActivityLog } from '../../data-layer/hooks';
+import { useAppConfig, useInventory, useStockMovements, useSaveInventoryItem, useDeleteInventoryItem, useAddActivityLog } from '../../data-layer/hooks';
 import { useAppStore, useOwnerStore } from '../../app/store';
 import { copyToClipboard, formatRupiah, todayISO, waLink } from '../../lib/format';
 import { pushToast } from '../../components/ui/toastStore';
@@ -24,6 +24,7 @@ const CATEGORY_EMOJI: Record<string, string> = {
 export default function InventoryManager() {
   const { data: config } = useAppConfig();
   const { data: items = [] } = useInventory();
+  const movements = useStockMovements();
   const saveItem = useSaveInventoryItem();
   const deleteItem = useDeleteInventoryItem();
   const addActivityLog = useAddActivityLog();
@@ -89,7 +90,7 @@ export default function InventoryManager() {
       sellingPrice: form.sellingPrice || undefined,
       purchasePrice: isOwnerAuthenticated ? form.purchasePrice || undefined : undefined,
     };
-    saveItem.mutate(newItem, {
+    saveItem.mutate({ item: newItem }, {
       onSuccess: () => {
         addActivityLog.mutate({
           id: `act-${Date.now()}`,
@@ -109,7 +110,7 @@ export default function InventoryManager() {
   };
 
   const handleQuickStock = (item: InventoryItem, delta: number) => {
-    saveItem.mutate({ ...item, stock: Math.max(0, item.stock + delta), lastUpdated: todayISO() });
+    saveItem.mutate({ item: { ...item, stock: item.stock + delta, lastUpdated: todayISO() }, expectedStock: item.stock });
   };
 
   const handleDelete = () => {
@@ -226,6 +227,24 @@ export default function InventoryManager() {
       </Card>
 
       {/* Restock recap */}
+      <Card>
+        <details>
+          <summary className="cursor-pointer text-sm font-semibold">Riwayat pergerakan stok</summary>
+          {movements.isPending ? <p className="mt-3 text-sm">Memuat riwayat…</p> :
+            movements.isError ? <p className="mt-3 text-sm" role="alert">Riwayat gagal dimuat.</p> :
+            !movements.data.length ? <p className="mt-3 text-sm">Belum ada pergerakan stok tercatat.</p> :
+            <ul className="mt-3 max-h-80 divide-y divide-slate-200 overflow-y-auto dark:divide-slate-700">
+              {[...movements.data].reverse().map((entry) => (
+                <li key={entry.id} className="py-2 text-xs">
+                  <p className="font-semibold">{items.find((item) => item.id === entry.itemId)?.name ?? entry.itemId} · {entry.delta > 0 ? '+' : ''}{entry.delta} · saldo {entry.balance}</p>
+                  <p>{entry.reason} · {entry.pic} · {new Date(entry.timestamp).toLocaleString('id-ID')}</p>
+                  <p className="break-all">Referensi {entry.sourceId}</p>
+                </li>
+              ))}
+            </ul>}
+        </details>
+      </Card>
+
       {lowStock.length > 0 && (
         <Card className="bg-slate-900 dark:bg-slate-950">
           <div className="mb-2 flex items-center justify-between">
@@ -281,7 +300,7 @@ export default function InventoryManager() {
                     onStartEdit={() => setEditingId(item.id)}
                     onEndEdit={() => setEditingId('')}
                     onSave={(fields) => {
-                      saveItem.mutate({ ...item, ...fields, lastUpdated: todayISO() });
+                      saveItem.mutate({ item: { ...item, ...fields, lastUpdated: todayISO() }, expectedStock: item.stock });
                       setEditingId('');
                     }}
                     onQuickStock={(d) => handleQuickStock(item, d)}

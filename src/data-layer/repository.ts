@@ -1,3 +1,5 @@
+import type { StockMovement } from './stock';
+import { paymentBalance, paymentHistory, type PaymentEntry } from './payments';
 import {
   Reservation,
   NotificationLog,
@@ -28,6 +30,8 @@ export interface AppRepository {
   // Appointment klinik
   getAppointments(): Promise<Appointment[]>;
   saveAppointment(appointment: Appointment): Promise<void>;
+  linkPatient(from: string, to: string): Promise<void>;
+  amendAppointment(id: string, petId: string, reason: string, note: string, actor: string): Promise<void>;
   deleteAppointment(id: string): Promise<void>;
 
   // Rawat inap
@@ -57,7 +61,8 @@ export interface AppRepository {
 
   // Inventaris
   getInventory(): Promise<InventoryItem[]>;
-  saveInventoryItem(item: InventoryItem): Promise<void>;
+  getStockMovements(): Promise<StockMovement[]>;
+  saveInventoryItem(item: InventoryItem, pic?: string, expectedStock?: number): Promise<void>;
   deleteInventoryItem(id: string): Promise<void>;
 
   // Log aktivitas staf
@@ -67,6 +72,7 @@ export interface AppRepository {
 
   // Transaksi POS
   getPosTransactions(): Promise<POSGroomingTransaction[]>;
+  recordPayment(id: string, entry: PaymentEntry): Promise<void>;
   savePosTransaction(tx: POSGroomingTransaction): Promise<void>;
   deletePosTransaction(id: string): Promise<void>;
 

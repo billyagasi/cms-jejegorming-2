@@ -28,3 +28,9 @@ export function resetDemoData(): void {
 }
 
 export type { AppRepository };
+
+export function localOperations() {
+  const repository = getRepository();
+  if (!(repository instanceof LocalRepository)) throw new Error('Modul ini tersedia pada penyimpanan lokal tahap 1.');
+  return repository;
+}

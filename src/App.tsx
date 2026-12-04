@@ -1,5 +1,6 @@
+import { useRbac } from './app/useRbac';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, MutationCache } from '@tanstack/react-query';
 import { useAppStore } from './app/store';
 import { useAppConfig, useSaveReservation, useAddActivityLog } from './data-layer/hooks';
 import { applyBrandTheme } from './lib/theme';
@@ -17,6 +18,13 @@ const AddEditReservationModal = lazy(() => import('./features/reservation-form/A
 const ResumeGroomingModal = lazy(() => import('./features/resume/ResumeGroomingModal'));
 
 const queryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onError: (error, _variables, _context, mutation) => {
+      if (!mutation.options.onError) {
+        pushToast({ tone: 'error', title: 'Perubahan gagal disimpan', message: error.message });
+      }
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,
@@ -30,6 +38,7 @@ const STAFF_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const STAFF_ACTIVITY_KEY = 'jpc_staff_activity_at';
 
 function Shell() {
+  const { isTabAllowed, isAuthenticated } = useRbac();
   const isDarkMode = useAppStore((s) => s.isDarkMode);
   const session = useAppStore((s) => s.session);
   const currentTab = useAppStore((s) => s.currentTab);
@@ -96,6 +105,9 @@ function Shell() {
     const isNew = !selectedReservation?.id;
     saveReservation.mutate(payload, {
       onSuccess: () => {
+        setIsAddModalOpen(false);
+        setSelectedReservation(null);
+        setAddPrefill(undefined);
         if (isNew) {
           triggerNotification(payload.id, payload.petName, payload.ownerName, payload.ownerPhone, 'Reservation_Created');
         }
@@ -121,7 +133,7 @@ function Shell() {
     });
   };
 
-  if (currentTab === 'queueDisplay' && session) {
+  if (currentTab === 'queueDisplay' && isTabAllowed('queueDisplay')) {
     return <TabRouter onOpenStaffLogin={() => setIsStaffLoginOpen(true)} />;
   }
 
@@ -131,7 +143,7 @@ function Shell() {
       <Sidebar onClose={() => useAppStore.getState().setNavMenuOpen(false)} />
 
       {/* Konten bergeser di desktop hanya saat staf login (sidebar persisten) */}
-      <div className={`flex min-h-screen flex-col ${session ? 'lg:pl-72' : ''}`}>
+      <div className={`flex min-h-screen flex-col ${isAuthenticated ? 'lg:pl-72' : ''}`}>
         <Header
           onOpenStaffLogin={() => setIsStaffLoginOpen(true)}
           onOpenAddReservation={() => openAddReservation()}
@@ -155,7 +167,7 @@ function Shell() {
 
       <StaffLoginModal isOpen={isStaffLoginOpen} onClose={() => setIsStaffLoginOpen(false)} />
       <Suspense fallback={null}>
-      {isAddModalOpen && <AddEditReservationModal
+      {isAddModalOpen && isTabAllowed('queue') && <AddEditReservationModal
         isOpen={isAddModalOpen}
         reservation={selectedReservation}
         prefillDate={addPrefill?.date}
@@ -167,7 +179,7 @@ function Shell() {
         }}
         onSave={handleSaveReservation}
       />}
-      {isResumeModalOpen && <ResumeGroomingModal
+      {isResumeModalOpen && (isTabAllowed('queue') || isTabAllowed('profile') || isTabAllowed('steps') || isTabAllowed('scheduler')) && <ResumeGroomingModal
         isOpen={isResumeModalOpen}
         reservation={resumeReservation}
         onClose={() => {

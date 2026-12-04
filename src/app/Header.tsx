@@ -11,7 +11,7 @@ interface HeaderProps {
 
 export default function Header({ onOpenStaffLogin, onOpenAddReservation }: HeaderProps) {
   const { isDarkMode, toggleDarkMode, setNavMenuOpen } = useAppStore();
-  const { isAuthenticated } = useRbac();
+  const { isAuthenticated, isTabAllowed } = useRbac();
   const { data: reservations = [] } = useReservations();
 
   const today = todayISO();
@@ -51,13 +51,13 @@ export default function Header({ onOpenStaffLogin, onOpenAddReservation }: Heade
                 <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-emerald-400" />
                 {activeToday} sesi aktif hari ini
               </div>
-              <button
+              {isTabAllowed('queue') && <button
                 onClick={onOpenAddReservation}
                 className="hidden h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 font-display text-xs font-bold text-brand-800 shadow-sm transition-colors hover:bg-brand-50 sm:inline-flex"
               >
                 <Plus size={15} strokeWidth={2.5} />
                 Grooming Baru
-              </button>
+              </button>}
             </>
           )}
           <button

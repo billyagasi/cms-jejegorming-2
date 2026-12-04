@@ -41,7 +41,7 @@ export const createNotificationMessage = (
       }
 
     case 'Grooming_Completed':
-      return `[WA] HORE! 🎉 Grooming ${res.petName} telah SELESAI 100%! ${res.petName} tampak sangat wangi, bersih, dan menawan diproses oleh tim kami. Resume catatan kesehatan & treatment bulu telah diterbitkan. Silakan jemput kesayangan Anda di Jeje Pet Care Grooming. Sampai jumpa! ❤️🐾`;
+      return `[WA] HORE! 🎉 Grooming ${res.petName} telah SELESAI 100%! ${res.petName} tampak sangat wangi, bersih, dan menawan diproses oleh tim kami. Silakan jemput kesayangan Anda di Jeje Pet Care Grooming. Sampai jumpa! ❤️🐾`;
 
     default:
       return `[WA] Halo ${res.ownerName}, status grooming ${res.petName} telah diperbarui menjadi ${res.status}.`;

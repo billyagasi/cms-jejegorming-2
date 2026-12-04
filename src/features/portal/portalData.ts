@@ -1,4 +1,5 @@
 export interface DraftPet {
+  petId?: string;
   id: string;
   petName: string;
   petType: 'Kucing' | 'Anjing' | 'Kelinci' | 'Lainnya';

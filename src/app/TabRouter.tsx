@@ -5,11 +5,17 @@ import { useRbac } from './useRbac';
 import FeaturePlaceholder from '../features/placeholder/FeaturePlaceholder';
 import type { Reservation } from '../types';
 
+const BackofficePage = lazy(() => import('../features/services/BackofficePage'));
+const WorkforcePage = lazy(() => import('../features/services/WorkforcePage'));
+const DocumentsPage = lazy(() => import('../features/services/DocumentsPage'));
+const HotelPage = lazy(() => import('../features/services/HotelPage'));
+const ShopPage = lazy(() => import('../features/services/ShopPage'));
+const CustomerHome = lazy(() => import('../features/customer/CustomerHome'));
 const PortalPage = lazy(() => import('../features/portal'));
 const AppointmentPortal = lazy(() => import('../features/appointment/AppointmentPortal'));
 const InpatientManager = lazy(() => import('../features/inpatients/InpatientManager'));
 const PublicTracker = lazy(() => import('../features/public-tracker/PublicTracker'));
-const UnifiedCommandCenter = lazy(() => import('../features/queue/UnifiedCommandCenter'));
+const ServiceQueue = lazy(() => import('../features/queue/ServiceQueue'));
 const QueueDisplay = lazy(() => import('../features/queue/QueueDisplay'));
 const SurgeryManager = lazy(() => import('../features/surgery/SurgeryManager'));
 const VaccinationManager = lazy(() => import('../features/vaccination/VaccinationManager'));
@@ -50,6 +56,12 @@ export default function TabRouter({
   }
 
   const renderTab = () => { switch (currentTab) {
+    case 'backoffice': return <BackofficePage />;
+    case 'workforce': return <WorkforcePage />;
+    case 'documents': return <DocumentsPage />;
+    case 'hotel': return <HotelPage />;
+    case 'shop': return <ShopPage />;
+    case 'home': return <CustomerHome />;
     case 'portal':
       return <PortalPage />;
     case 'appointment':
@@ -57,12 +69,12 @@ export default function TabRouter({
     case 'tracker':
       return <PublicTracker />;
     case 'appointments':
-      return <UnifiedCommandCenter initialMode="clinic" onEditReservation={(res) => (res ? onOpenEditReservation?.(res) : onOpenAddReservation?.())} onOpenResume={(res) => onOpenResume?.(res)} />;
+      return <ServiceQueue initialMode="clinic" onEditReservation={(res) => (res ? onOpenEditReservation?.(res) : onOpenAddReservation?.())} onOpenResume={(res) => onOpenResume?.(res)} />;
     case 'inpatients':
       return <InpatientManager />;
     case 'queue':
       return (
-        <UnifiedCommandCenter
+        <ServiceQueue
           onEditReservation={(res) => (res ? onOpenEditReservation?.(res) : onOpenAddReservation?.())}
           onOpenResume={(res) => onOpenResume?.(res)}
         />

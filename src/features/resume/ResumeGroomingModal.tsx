@@ -1,3 +1,5 @@
+import { exportServicePdf } from '../services/documentPdf';
+import StaffActionButton from '../../app/StaffActionButton';
 import { useEffect, useMemo, useState } from 'react';
 import { FileText, Save, Download, Printer, Stethoscope, Scissors, Bath, Wind, ClipboardCheck } from 'lucide-react';
 import jsPDF from 'jspdf';
@@ -81,6 +83,10 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
   const [newPackageType, setNewPackageType] = useState('');
   const [newBasePrice, setNewBasePrice] = useState(0);
   const [editedAddOns, setEditedAddOns] = useState<SelectedAddOn[]>([]);
+  const [inspector, setInspector] = useState('');
+  const [additionalConsent, setAdditionalConsent] = useState('');
+  const [photos, setPhotos] = useState({ beforePhoto: '', afterPhoto: '' });
+  const [photoError, setPhotoError] = useState('');
   const [materials, setMaterials] = useState<ReservationMaterial[]>([]);
   const [steps, setSteps] = useState<Reservation['steps']>([]);
 
@@ -93,10 +99,12 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
   useEffect(() => {
     if (!isOpen || !reservation) return;
     const r = reservation.resume;
+    setInspector(r?.inspector ?? ''); setAdditionalConsent(r?.additionalConsent ?? '');
+    setPhotos({ beforePhoto: r?.beforePhoto ?? '', afterPhoto: r?.afterPhoto ?? '' }); setPhotoError('');
     const matchSel = (options: string[], val?: string): { sel: string; manual: string } => {
       if (val && options.filter((o) => o !== CUSTOM).includes(val)) return { sel: val, manual: '' };
       if (val) return { sel: CUSTOM, manual: val };
-      return { sel: options[0], manual: '' };
+      return { sel: '', manual: '' };
     };
     const s = matchSel(SKIN_OPTIONS, r?.skinCondition);
     const h = matchSel(HAIR_OPTIONS, r?.hairCondition);
@@ -147,6 +155,7 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
 
   const handleSave = () => {
     const body: ResumeGrooming = {
+      ...photos, inspector, additionalConsent,
       weight: weight ? Number(weight) : undefined,
       bodyTemp: bodyTemp ? Number(bodyTemp) : undefined,
       skinCondition: pickValue(skinSel, skinManual),
@@ -174,14 +183,15 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
       undefined,
       JSON.stringify(editedAddOns) !== JSON.stringify(reservation.addOns || []) ? editedAddOns : undefined,
       newPackageType !== reservation.packageType ? newPackageType : undefined,
-      JSON.stringify(materials) !== JSON.stringify(reservation.materialsUsed || []) ? materials : undefined
+      JSON.stringify(materials) !== JSON.stringify(reservation.materialsUsed || []) ? materials : undefined,
+      steps
     );
     setActiveTab('preview');
     void basePriceChanged;
   };
 
   const handleStepStatus = (stepId: string, status: StepStatus) => {
-    setSteps((prev) => prev.map((s) => (s.id === stepId ? { ...s, status } : s)));
+    setSteps((prev) => prev.map((s) => (s.id === stepId ? { ...s, status, startedAt: status === 'pending' ? undefined : s.startedAt ?? new Date().toISOString(), finishedAt: status === 'completed' ? s.finishedAt ?? new Date().toISOString() : undefined } : s)));
   };
 
   const handleStepPic = (stepId: string, pic: string) => {
@@ -189,6 +199,10 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
   };
 
   const handleExportPdf = async () => {
+    if (reservation.status === 'Completed' && reservation.resume && activeTab === 'preview') {
+      await exportServicePdf(`grooming:${reservation.id}`);
+      return;
+    }
     const doc = new jsPDF({ unit: 'mm', format: [215, 330] }); // F4
     const margin = 18;
     let y = 22;
@@ -242,7 +256,7 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
     if (nextDate) section('Jadwal Grooming Berikutnya (H+25)', `${formatDayDateID(nextDate)}`);
 
     // Foto dokumentasi (embed dari photos)
-    const photos = parsePhotoUrls(reservation.photos ?? reservation.photoUrl);
+    const photos = [...new Set([reservation.resume?.beforePhoto, reservation.resume?.afterPhoto, ...parsePhotoUrls(reservation.photos ?? reservation.photoUrl)].filter((url): url is string => !!url))];
     if (photos.length > 0) {
       try {
         const dataUrl = await loadImageAsDataUrl(photos[0]);
@@ -293,9 +307,9 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
             <Button variant="secondary" size="sm" onClick={handlePrint}>
               <Printer size={13} /> Cetak
             </Button>
-            <Button variant="secondary" size="sm" onClick={handleExportPdf}>
+            <StaffActionButton action="export" variant="secondary" size="sm" onClick={handleExportPdf}>
               <Download size={13} /> Unduh PDF
-            </Button>
+            </StaffActionButton>
             {activeTab === 'edit' && (
               <Button size="sm" variant="success" onClick={handleSave}>
                 <Save size={13} /> Simpan & Terbitkan Resume
@@ -320,6 +334,18 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
           {/* 5-step checklist */}
           <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
             <SectionTitle>Checklist 5-Step Grooming</SectionTitle>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Pemeriksa QC"><Input value={inspector} onChange={(e) => setInspector(e.target.value)} /></Field>
+              <Field label="Persetujuan tindakan tambahan"><Input value={additionalConsent} onChange={(e) => setAdditionalConsent(e.target.value)} placeholder="Tindakan dan pemberi persetujuan" /></Field>
+              {([['beforePhoto','Foto sebelum'], ['afterPhoto','Foto sesudah']] as const).map(([key,label]) => <Field key={key} label={label}>
+                {photos[key] && <img className="max-h-32" src={photos[key]} alt={label} />}
+                <Input type="file" accept="image/png,image/jpeg" onChange={(e) => {
+                  const file = e.target.files?.[0]; if (!file) return;
+                  if (file.size > 1024 * 1024 || !['image/png','image/jpeg'].includes(file.type)) { setPhotoError('Pilih JPG atau PNG maksimal 1 MB.'); return; }
+                  const reader = new FileReader(); reader.onload = () => setPhotos((prev) => ({ ...prev, [key]: String(reader.result) })); reader.readAsDataURL(file); setPhotoError('');
+                }} /></Field>)}
+              {photoError && <p role="alert">{photoError}</p>}
+            </div>
             <div className="space-y-2">
               {steps.map((step, i) => {
                 const meta = STEP_META[step.id];
@@ -334,6 +360,7 @@ export default function ResumeGroomingModal({ isOpen, reservation, onClose }: Re
                       <p className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">{meta?.title ?? step.name}</p>
                       <p className="truncate text-[10px] text-slate-400">{meta?.desc}</p>
                     </div>
+                    <Input aria-label={`Temuan ${step.name}`} placeholder="Temuan tahap ini" value={step.findings ?? ''} onChange={(e) => setSteps((prev) => prev.map((s) => s.id === step.id ? { ...s, findings: e.target.value } : s))} />
                     <Select
                       value={step.pic}
                       onChange={(e) => handleStepPic(step.id, e.target.value)}
@@ -594,7 +621,7 @@ function PreviewDocument({
       </div>
 
       {(() => {
-        const photos = parsePhotoUrls(reservation.photos ?? reservation.photoUrl);
+        const photos = [...new Set([reservation.resume?.beforePhoto, reservation.resume?.afterPhoto, ...parsePhotoUrls(reservation.photos ?? reservation.photoUrl)].filter((url): url is string => !!url))];
         if (photos.length === 0) return null;
         return (
           <div className="mt-5">

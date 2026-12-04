@@ -10,7 +10,6 @@ interface PetDraftCardProps {
   packages: PackageItem[];
   addons: AddOnItem[];
   vaccines: string[];
-  reservations: { petName: string; petType: PetType; petBreed: string; petGender?: string }[];
   canRemove: boolean;
   onChange: (id: string, field: keyof DraftPet, value: unknown) => void;
   onToggleAddon: (petId: string, addonName: string, addonPrice: number) => void;
@@ -37,7 +36,6 @@ export default function PetDraftCard({
   packages,
   addons,
   vaccines,
-  reservations,
   canRemove,
   onChange,
   onToggleAddon,
@@ -69,21 +67,10 @@ export default function PetDraftCard({
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Field label="Nama Peliharaan" required hint="Nama terdaftar: data terisi otomatis">
+        <Field label="Nama Peliharaan" required>
           <Input
             value={pet.petName}
-            onChange={(e) => {
-              const val = e.target.value;
-              const match = reservations.find((r) => r.petName && r.petName.trim().toLowerCase() === val.trim().toLowerCase());
-              if (match) {
-                onChange(pet.id, 'petName', val);
-                onChange(pet.id, 'petType', match.petType || 'Kucing');
-                onChange(pet.id, 'petBreed', match.petBreed || '');
-                onChange(pet.id, 'petGender', match.petGender || 'Jantan');
-              } else {
-                onChange(pet.id, 'petName', val);
-              }
-            }}
+            onChange={(e) => onChange(pet.id, 'petName', e.target.value)}
             placeholder="Contoh: Milo"
           />
         </Field>

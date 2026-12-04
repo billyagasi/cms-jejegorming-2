@@ -13,6 +13,7 @@ export default function GuestTabSwitcher() {
   if (isAuthenticated) return null;
 
   const options = [
+    { id: 'home' as const, label: 'Beranda' },
     { id: 'portal' as const, label: '🐾 Reservasi Grooming' },
     { id: 'appointment' as const, label: '🩺 Layanan Khusus' },
     { id: 'tracker' as const, label: '🔎 Cek Status' },
@@ -25,7 +26,7 @@ export default function GuestTabSwitcher() {
         role="tablist"
       >
         {options.map((opt) => {
-          const active = currentTab === opt.id || (opt.id === 'portal' && !['appointment', 'tracker'].includes(currentTab));
+          const active = currentTab === opt.id;
           return (
             <button
               key={opt.id}

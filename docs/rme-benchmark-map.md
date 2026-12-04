@@ -5,7 +5,7 @@ Dokumen ini memetakan pola yang direuse dari `JPC-Electronic-Medical-Record-main
 ## Alur end-to-end
 
 1. Pelanggan memilih layanan khusus, dokter, jadwal, pasien, anamnesa, dan memberi persetujuan.
-2. Booking masuk ke Command Center Klinik sebagai **Menunggu Verifikasi**.
+2. Booking masuk ke Antrean Klinik sebagai **Menunggu Verifikasi**.
 3. Staf mengonfirmasi booking; sistem mencatat waktu konfirmasi dan log WhatsApp simulasi.
 4. Saat pasien datang, staf melakukan **Check-in** dan sistem memberi nomor antrean per tanggal.
 5. Dokter membuka detail pasien, melengkapi pertanyaan pra-kunjungan, diagnosis, tindakan, obat, serta catatan internal.
@@ -19,7 +19,7 @@ Dokumen ini memetakan pola yang direuse dari `JPC-Electronic-Medical-Record-main
 | Referensi RME | Implementasi CMS | Status |
 |---|---|---|
 | `Reservations.tsx` — registrasi mandiri bertahap | `AppointmentPortal.tsx` — 7 langkah registrasi layanan khusus | Reuse + improve |
-| `ReservationsAdmin.tsx` — verifikasi reservasi | Command Center: Menunggu Verifikasi → Terkonfirmasi | Implemented |
+| `ReservationsAdmin.tsx` — verifikasi reservasi | Antrean Klinik: Menunggu Verifikasi → Terkonfirmasi | Implemented |
 | `ReservationsAdmin.tsx` — antrean kunjungan | Check-in dan nomor antrean `A-001` per tanggal | Implemented |
 | Filter reservasi harian/mingguan | Mode Harian, Mingguan, Semua + navigasi periode | Implemented |
 | Statistik pending/confirmed/completed | Statistik kunjungan, verifikasi, konfirmasi, pemeriksaan | Implemented |

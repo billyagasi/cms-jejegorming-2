@@ -1,3 +1,7 @@
+import { exportServicePdf } from '../services/documentPdf';
+import StaffActionButton from '../../app/StaffActionButton';
+import { isDischargeRole } from '../../app/permissions';
+import { useRbac } from '../../app/useRbac';
 import { useEffect, useMemo, useState } from 'react';
 import type React from 'react';
 import {
@@ -36,7 +40,6 @@ import {
   useInpatients,
   useInventory,
   useSaveInpatient,
-  useSaveInventoryItem,
 } from '../../data-layer/hooks';
 import { useAppStore } from '../../app/store';
 import type {
@@ -71,8 +74,8 @@ export default function InpatientManager() {
   const { data: config } = useAppConfig();
   const saveInpatient = useSaveInpatient();
   const deleteInpatient = useDeleteInpatient();
-  const saveInventory = useSaveInventoryItem();
   const addActivityLog = useAddActivityLog();
+  const { can } = useRbac();
   const session = useAppStore((s) => s.session);
   const inpatientPrefill = useAppStore((s) => s.inpatientPrefill);
   const setInpatientPrefill = useAppStore((s) => s.setInpatientPrefill);
@@ -143,14 +146,6 @@ export default function InpatientManager() {
   };
 
   const saveNote = (patient: Inpatient, note: InpatientNote, previous?: InpatientNote) => {
-    const oldUsage = previous?.inventoryItems ?? [];
-    const inventoryUpdates = inventory.map((item) => {
-      const oldQty = oldUsage.find((usage) => usage.itemId === item.id)?.quantity ?? 0;
-      const newQty = note.inventoryItems.find((usage) => usage.itemId === item.id)?.quantity ?? 0;
-      return oldQty === newQty ? null : { ...item, stock: item.stock + oldQty - newQty, lastUpdated: todayISO() };
-    }).filter((item): item is InventoryItem => !!item);
-
-    inventoryUpdates.forEach((item) => saveInventory.mutate(item));
     const dailyNotes = previous
       ? patient.dailyNotes.map((item) => (item.id === previous.id ? note : item))
       : [...patient.dailyNotes, note];
@@ -188,10 +183,6 @@ export default function InpatientManager() {
       return;
     }
     const { patient, note } = deleteTarget;
-    note.inventoryItems.forEach((usage) => {
-      const item = inventory.find((inv) => inv.id === usage.itemId);
-      if (item) saveInventory.mutate({ ...item, stock: item.stock + usage.quantity, lastUpdated: todayISO() });
-    });
     const updated = { ...patient, dailyNotes: patient.dailyNotes.filter((item) => item.id !== note.id), updatedAt: new Date().toISOString() };
     saveInpatient.mutate(updated, {
       onSuccess: () => {
@@ -222,7 +213,7 @@ export default function InpatientManager() {
               <button key={value} onClick={() => setFilter(value)} className={`cursor-pointer rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors ${filter === value ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-700 dark:bg-brand-950/50 dark:text-brand-300' : 'border-slate-200 text-slate-500 hover:border-slate-300 dark:border-slate-700'}`}>{label}</button>
             ))}
             <Button size="sm" variant="secondary" onClick={() => setShowCapacity(true)}><Settings2 size={13} /> Kapasitas</Button>
-            <Button size="sm" onClick={() => { setEditingPatient(null); setShowPatientForm(true); }}><Plus size={13} /> Terima Pasien</Button>
+            <StaffActionButton action="create" size="sm" onClick={() => { setEditingPatient(null); setShowPatientForm(true); }}><Plus size={13} /> Terima Pasien</StaffActionButton>
           </div>
         </div>
       </Card>
@@ -254,12 +245,12 @@ export default function InpatientManager() {
             patient={selected}
             onEdit={() => { setEditingPatient(selected); setShowPatientForm(true); }}
             onDelete={() => setDeleteTarget({ kind: 'patient', patient: selected })}
-            onDischarge={() => discharge(selected)}
+            onDischarge={can('approve') && isDischargeRole(session?.role) ? () => discharge(selected) : undefined}
             onAddNote={() => { setEditingNote(null); setNoteFor(selected); }}
             onEditNote={(note) => { setEditingNote(note); setNoteFor(selected); }}
             onPreviewNote={setPreviewNote}
             onDeleteNote={(note) => setDeleteTarget({ kind: 'note', patient: selected, note })}
-            onPrint={() => printResume(selected)}
+            onPrint={() => selected.status === 'Sudah Pulang' ? void exportServicePdf(`inpatient:${selected.id}`) : printResume(selected)}
           />
         ) : (
           <Card className="flex min-h-96 items-center justify-center"><EmptyState icon={<BedDouble size={24} />} title="Pilih pasien" description="Detail monitoring pasien akan tampil di sini." /></Card>
@@ -289,7 +280,7 @@ function PatientDetail({ patient, onEdit, onDelete, onDischarge, onAddNote, onEd
   patient: Inpatient;
   onEdit: () => void;
   onDelete: () => void;
-  onDischarge: () => void;
+  onDischarge?: () => void;
   onAddNote: () => void;
   onEditNote: (note: InpatientNote) => void;
   onPreviewNote: (note: InpatientNote) => void;
@@ -310,15 +301,16 @@ function PatientDetail({ patient, onEdit, onDelete, onDischarge, onAddNote, onEd
             <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">{patient.petName}</h2><StatusBadge status={patient.status} /></div><p className="mt-0.5 text-xs text-slate-500">{patient.petType} • {patient.petBreed}{patient.petAge ? ` • ${patient.petAge}` : ''}</p><p className="mt-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300">{patient.cageNumber} • masuk {formatDateID(patient.admissionDate)}</p></div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="secondary" onClick={onPrint}><Printer size={13} /> Resume</Button>
-            <Button size="sm" variant="secondary" onClick={onEdit}><Pencil size={13} /> Edit</Button>
-            {patient.status !== 'Sudah Pulang' && <Button size="sm" variant="success" onClick={onDischarge}><CheckCircle2 size={13} /> Pulangkan</Button>}
-            <Button size="icon" variant="ghost" onClick={onDelete} title="Hapus data"><Trash2 size={14} className="text-rose-500" /></Button>
+            <StaffActionButton action="export" size="sm" variant="secondary" onClick={onPrint}><Printer size={13} /> Resume</StaffActionButton>
+            <StaffActionButton action="edit" size="sm" variant="secondary" onClick={onEdit}><Pencil size={13} /> Edit</StaffActionButton>
+            {onDischarge && patient.status !== 'Sudah Pulang' && <StaffActionButton action="approve" size="sm" variant="success" onClick={onDischarge}><CheckCircle2 size={13} /> Pulangkan</StaffActionButton>}
+            <StaffActionButton action="delete" size="icon" variant="ghost" onClick={onDelete} title="Hapus data"><Trash2 size={14} className="text-rose-500" /></StaffActionButton>
           </div>
         </div>
         <div className="mt-4 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 xl:grid-cols-4 dark:border-slate-800">
           <Info icon={<UserRound size={14} />} label="Pemilik" value={patient.ownerName} />
           <Info icon={<Phone size={14} />} label="Kontak darurat" value={patient.emergencyContact || patient.ownerPhone} />
+          {patient.dischargeApproval && <Info icon={<CheckCircle2 size={14} />} label="Persetujuan pulang" value={`${patient.dischargeApproval.actor} · ${patient.dischargeApproval.role} · ${new Date(patient.dischargeApproval.timestamp).toLocaleString('id-ID')}`} />}
           <Info icon={<Stethoscope size={14} />} label="Dokter PJ" value={patient.doctorName || 'Belum ditentukan'} />
           <Info icon={<CalendarDays size={14} />} label="Durasi" value={`${daysAdmitted(patient)} hari${patient.dischargeDate ? ` • pulang ${formatDateID(patient.dischargeDate)}` : ''}`} />
         </div>
@@ -332,7 +324,7 @@ function PatientDetail({ patient, onEdit, onDelete, onDischarge, onAddNote, onEd
       </div>
 
       <Card>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">Perkembangan & Terapi Harian</h3><p className="mt-0.5 text-[11px] text-slate-500">Timeline monitoring kondisi pasien selama dirawat.</p></div>{patient.status !== 'Sudah Pulang' && <Button size="sm" onClick={onAddNote}><ClipboardPlus size={13} /> Tambah Observasi</Button>}</div>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">Perkembangan & Terapi Harian</h3><p className="mt-0.5 text-[11px] text-slate-500">Timeline monitoring kondisi pasien selama dirawat.</p></div>{patient.status !== 'Sudah Pulang' && <StaffActionButton action="create" size="sm" onClick={onAddNote}><ClipboardPlus size={13} /> Tambah Observasi</StaffActionButton>}</div>
         {latest && (latest.temperature < 37.5 || latest.temperature > 39.2) && <div className="mb-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"><Thermometer size={16} /> Suhu terakhir {latest.temperature}°C berada di luar rentang normal 37,5–39,2°C.</div>}
         {notes.length === 0 ? <EmptyState icon={<ClipboardPlus size={22} />} title="Belum ada observasi" description="Tambahkan suhu, perkembangan kondisi, terapi, dan pemakaian inventaris pasien." /> : (
           <div className="relative space-y-3 before:absolute before:top-2 before:bottom-2 before:left-[17px] before:w-px before:bg-slate-200 dark:before:bg-slate-700">
@@ -356,6 +348,9 @@ function PatientDetail({ patient, onEdit, onDelete, onDischarge, onAddNote, onEd
 function PatientFormModal({ open, editing, prefillSource, appointments, existing, doctors, capacity, onClose, onSave }: {
   open: boolean; editing: Inpatient | null; prefillSource?: string; appointments: Appointment[]; existing: Inpatient[]; doctors: string[]; capacity: number; onClose: () => void; onSave: (patient: Inpatient, isNew: boolean) => void;
 }) {
+  const [consentSigner, setConsentSigner] = useState('');
+  const [admissionPlan, setAdmissionPlan] = useState('');
+  useEffect(() => { setConsentSigner(editing?.consentSigner ?? ''); setAdmissionPlan(editing?.admissionPlan ?? ''); }, [open, editing]);
   const empty = { source: '', petName: '', petType: 'Kucing' as PetType, petBreed: '', petAge: '', petGender: '', ownerName: '', ownerPhone: '', cageMode: 'standard', cageNumber: '', diagnosis: '', doctorName: '', emergencyContact: '', admissionDate: todayISO(), status: 'Perawatan Aktif' as InpatientStatus };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState('');
@@ -406,7 +401,8 @@ function PatientFormModal({ open, editing, prefillSource, appointments, existing
     if (active.some((item) => item.cageNumber.toLowerCase() === form.cageNumber.trim().toLowerCase())) { setError('Kandang tersebut sedang ditempati pasien aktif.'); return; }
     const [appointmentId, petIndex] = form.source.split('::');
     const now = new Date().toISOString();
-    onSave({ id: editing?.id || generateId('inp'), appointmentId: appointmentId || undefined, appointmentPetIndex: appointmentId ? Number(petIndex) : undefined, petName: form.petName.trim(), petType: form.petType, petBreed: form.petBreed.trim() || 'Tidak diketahui', petAge: form.petAge.trim() || undefined, petGender: form.petGender.trim() || undefined, ownerName: form.ownerName.trim(), ownerPhone: form.ownerPhone.trim(), cageNumber: form.cageNumber.trim(), admissionDate: form.admissionDate, dischargeDate: form.status === 'Sudah Pulang' ? editing?.dischargeDate || todayISO() : undefined, status: form.status, diagnosis: form.diagnosis.trim(), doctorName: form.doctorName, emergencyContact: form.emergencyContact.trim() || form.ownerPhone.trim(), dailyNotes: editing?.dailyNotes || [], createdAt: editing?.createdAt || now, updatedAt: now }, !editing);
+    if (!consentSigner.trim() || !admissionPlan.trim()) { setError('Catat pemberi persetujuan dan rencana terapi.'); return; }
+    onSave({ consentSigner, admissionPlan, id: editing?.id || generateId('inp'), appointmentId: appointmentId || undefined, appointmentPetIndex: appointmentId ? Number(petIndex) : undefined, petName: form.petName.trim(), petType: form.petType, petBreed: form.petBreed.trim() || 'Tidak diketahui', petAge: form.petAge.trim() || undefined, petGender: form.petGender.trim() || undefined, ownerName: form.ownerName.trim(), ownerPhone: form.ownerPhone.trim(), cageNumber: form.cageNumber.trim(), admissionDate: form.admissionDate, dischargeDate: form.status === 'Sudah Pulang' ? editing?.dischargeDate || todayISO() : undefined, status: form.status, diagnosis: form.diagnosis.trim(), doctorName: form.doctorName, emergencyContact: form.emergencyContact.trim() || form.ownerPhone.trim(), dailyNotes: editing?.dailyNotes || [], createdAt: editing?.createdAt || now, updatedAt: now }, !editing);
   };
 
   return (
@@ -414,7 +410,7 @@ function PatientFormModal({ open, editing, prefillSource, appointments, existing
       <div className="space-y-5">
         {!editing && <Field label="Ambil dari Appointment Klinik" hint="Opsional. Data pasien dan pemilik akan terisi otomatis."><Select value={form.source} onChange={(event) => selectSource(event.target.value)}><option value="">Input pasien secara manual</option>{candidates.map(({ key, appointment, pet }) => <option key={key} value={key}>{pet.petName} — {appointment.ownerName} ({formatDateID(appointment.date)})</option>)}</Select></Field>}
         <div><p className="mb-3 text-[10px] font-bold tracking-wider text-slate-400 uppercase">Identitas pasien</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Nama hewan" required><Input value={form.petName} onChange={(event) => setForm({ ...form, petName: event.target.value })} /></Field><Field label="Jenis" required><Select value={form.petType} onChange={(event) => setForm({ ...form, petType: event.target.value as PetType })}>{['Kucing', 'Anjing', 'Kelinci', 'Lainnya'].map((value) => <option key={value}>{value}</option>)}</Select></Field><Field label="Ras"><Input value={form.petBreed} onChange={(event) => setForm({ ...form, petBreed: event.target.value })} /></Field><div className="grid grid-cols-2 gap-2"><Field label="Usia"><Input value={form.petAge} onChange={(event) => setForm({ ...form, petAge: event.target.value })} /></Field><Field label="Kelamin"><Input value={form.petGender} onChange={(event) => setForm({ ...form, petGender: event.target.value })} /></Field></div></div></div>
-        <div><p className="mb-3 text-[10px] font-bold tracking-wider text-slate-400 uppercase">Pemilik & penempatan</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Nama pemilik" required><Input value={form.ownerName} onChange={(event) => setForm({ ...form, ownerName: event.target.value })} /></Field><Field label="Nomor WhatsApp" required><Input value={form.ownerPhone} onChange={(event) => setForm({ ...form, ownerPhone: event.target.value })} /></Field><Field label="Jenis kandang"><Select value={form.cageMode} onChange={(event) => { const mode = event.target.value; const firstAvailable = cages.find((cage) => !active.some((item) => item.cageNumber === cage)) || ''; setForm({ ...form, cageMode: mode, cageNumber: mode === 'standard' ? firstAvailable : '' }); }}><option value="standard">Kandang standar</option><option value="custom">Area/kandang khusus</option></Select></Field><Field label="Nomor kandang" required>{form.cageMode === 'standard' ? <Select value={form.cageNumber} onChange={(event) => setForm({ ...form, cageNumber: event.target.value })}><option value="">Pilih kandang tersedia</option>{cages.map((cage) => { const occupied = active.find((item) => item.cageNumber === cage); return <option key={cage} value={cage} disabled={!!occupied}>{cage}{occupied ? ` — ${occupied.petName}` : ''}</option>; })}</Select> : <Input placeholder="Contoh: ICU 01" value={form.cageNumber} onChange={(event) => setForm({ ...form, cageNumber: event.target.value })} />}</Field><Field label="Tanggal masuk" required><Input type="date" value={form.admissionDate} onChange={(event) => setForm({ ...form, admissionDate: event.target.value })} /></Field><Field label="Kontak darurat"><Input value={form.emergencyContact} onChange={(event) => setForm({ ...form, emergencyContact: event.target.value })} /></Field><Field label="Dokter penanggung jawab"><Select value={form.doctorName} onChange={(event) => setForm({ ...form, doctorName: event.target.value })}><option value="">Belum ditentukan</option>{doctors.map((doctor) => <option key={doctor}>{doctor}</option>)}</Select></Field>{editing && <Field label="Status"><Select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as InpatientStatus })}>{['Perawatan Aktif', 'Observasi', 'Kritis', 'Sudah Pulang'].map((status) => <option key={status}>{status}</option>)}</Select></Field>}</div></div>
+        <div><p className="mb-3 text-[10px] font-bold tracking-wider text-slate-400 uppercase">Pemilik & penempatan</p><div className="grid gap-3 sm:grid-cols-2"><Field label="Pemberi persetujuan rawat inap"><Input value={consentSigner} onChange={(e) => setConsentSigner(e.target.value)} /></Field><Field label="Rencana dan jadwal terapi"><Textarea value={admissionPlan} onChange={(e) => setAdmissionPlan(e.target.value)} /></Field><Field label="Nama pemilik" required><Input value={form.ownerName} onChange={(event) => setForm({ ...form, ownerName: event.target.value })} /></Field><Field label="Nomor WhatsApp" required><Input value={form.ownerPhone} onChange={(event) => setForm({ ...form, ownerPhone: event.target.value })} /></Field><Field label="Jenis kandang"><Select value={form.cageMode} onChange={(event) => { const mode = event.target.value; const firstAvailable = cages.find((cage) => !active.some((item) => item.cageNumber === cage)) || ''; setForm({ ...form, cageMode: mode, cageNumber: mode === 'standard' ? firstAvailable : '' }); }}><option value="standard">Kandang standar</option><option value="custom">Area/kandang khusus</option></Select></Field><Field label="Nomor kandang" required>{form.cageMode === 'standard' ? <Select value={form.cageNumber} onChange={(event) => setForm({ ...form, cageNumber: event.target.value })}><option value="">Pilih kandang tersedia</option>{cages.map((cage) => { const occupied = active.find((item) => item.cageNumber === cage); return <option key={cage} value={cage} disabled={!!occupied}>{cage}{occupied ? ` — ${occupied.petName}` : ''}</option>; })}</Select> : <Input placeholder="Contoh: ICU 01" value={form.cageNumber} onChange={(event) => setForm({ ...form, cageNumber: event.target.value })} />}</Field><Field label="Tanggal masuk" required><Input type="date" value={form.admissionDate} onChange={(event) => setForm({ ...form, admissionDate: event.target.value })} /></Field><Field label="Kontak darurat"><Input value={form.emergencyContact} onChange={(event) => setForm({ ...form, emergencyContact: event.target.value })} /></Field><Field label="Dokter penanggung jawab"><Select value={form.doctorName} onChange={(event) => setForm({ ...form, doctorName: event.target.value })}><option value="">Belum ditentukan</option>{doctors.map((doctor) => <option key={doctor}>{doctor}</option>)}</Select></Field>{editing && <Field label="Status"><Select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as InpatientStatus })}>{['Perawatan Aktif', 'Observasi', 'Kritis', 'Sudah Pulang'].map((status) => <option key={status}>{status}</option>)}</Select></Field>}</div></div>
         <Field label="Diagnosis masuk" required><Textarea rows={3} value={form.diagnosis} onChange={(event) => setForm({ ...form, diagnosis: event.target.value })} /></Field>
         {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
       </div>

@@ -14,10 +14,11 @@ interface SidebarProps {
  * - Mobile (< lg): slide-over drawer, dibuka hamburger di header.
  */
 export default function Sidebar({ onClose }: SidebarProps) {
-  const { isNavMenuOpen, setNavMenuOpen, session } = useAppStore();
+  const { isNavMenuOpen, setNavMenuOpen } = useAppStore();
+  const { isAuthenticated } = useRbac();
 
   // Sidebar hanya untuk staf yang login — guest self-booking tanpa navigasi
-  if (!session) return null;
+  if (!isAuthenticated) return null;
 
   return (
     <>
@@ -62,7 +63,7 @@ function SidebarContent({ onClose }: { onClose: () => void }) {
   };
 
   // Portal tetap bisa diakses staf sebagai pintu masuk pertama
-  const homeItems = [{ id: 'portal' as const, label: 'Reservasi Mandiri', icon: DoorOpen }];
+  const homeItems = [{ id: 'portal' as const, label: 'Reservasi Mandiri', icon: DoorOpen }].filter((tab) => isTabAllowed(tab.id));
 
   return (
     <>
@@ -105,7 +106,7 @@ function SidebarContent({ onClose }: { onClose: () => void }) {
         </div>
 
         {TAB_GROUPS.map((group) => {
-          const items = group.tabs.filter((t) => isTabAllowed(t.id));
+          const items = group.tabs.filter((t) => isTabAllowed(t.id) && (t.id !== 'appointments' || !isTabAllowed('queue')));
           if (items.length === 0) return null;
           return (
             <div key={group.label} className="mb-5">

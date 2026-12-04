@@ -1,3 +1,6 @@
+import { daysFromNow, isoAt } from './demoDates';
+import { buildDemoServices, demoCustomer } from './demoServices';
+import { customerKey, customers } from './customers';
 import {
   Reservation,
   NotificationLog,
@@ -18,25 +21,6 @@ import {
  * agar antrean, overdue H+25, reminder, dan kalender selalu terlihat hidup.
  * Dipanggil oleh LocalRepository.ensureSeeded() saat localStorage kosong.
  */
-
-function pad(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
-/** Tanggal YYYY-MM-DD relatif terhadap hari ini */
-export function daysFromNow(offset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** ISO timestamp relatif terhadap hari ini */
-export function isoAt(dayOffset: number, hour: number, minute = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + dayOffset);
-  d.setHours(hour, minute, 0, 0);
-  return d.toISOString();
-}
 
 const STEP_NAMES: [string, string][] = [
   ['cek_umum', 'Step 1: Check Up Vet Umum'],
@@ -358,7 +342,7 @@ export function buildDemoLogs(): NotificationLog[] {
         '[WA] NOTIFIKASI KOLEKTIF - PENERIMAAN RESERVASI 📱\n\nHalo Kak *Kak Joni*!\nKami telah menerima & mengonfirmasi pendaftaran reservasi grooming untuk seluruh hewan kesayangan Anda:\n\n   1. 🐾 *Milo* (Kucing Persia Peaknose) - Paket: Grooming Lengkap + Haircut - Sesi: 09:00 - 10:00\n   2. 🐾 *Leo* (Kucing Persia Peaknose) - Paket: Mandi Anti Kutu & Jamur - Sesi: 09:00 - 10:00\n\nTotal Estimasi Biaya Kolektif: *Rp 270.000*\n\nTerima kasih banyak telah mempercayakan perawatan hewan kesayangan Anda di Jeje Pet Care! 🐾❤️',
       timestamp: isoAt(-1, 18, 30),
       channel: 'WhatsApp',
-      status: 'Delivered',
+      status: 'Simulated',
     },
     {
       id: 'demo-notif-2',
@@ -372,7 +356,7 @@ export function buildDemoLogs(): NotificationLog[] {
         '[WA] UPDATE GROOMING MILO: Sesi Mandi selesai dikerjakan oleh Bathing Specialist. Bulunya diseka bersih dengan sampo premium, dipijat rileks, dan harum sekali! Selanjutnya masuk proses Pengeringan. 🛁',
       timestamp: isoAt(0, 9, 45),
       channel: 'WhatsApp',
-      status: 'Delivered',
+      status: 'Simulated',
     },
     {
       id: 'demo-notif-3',
@@ -386,7 +370,7 @@ export function buildDemoLogs(): NotificationLog[] {
         '[WA] HORE! 🎉 Grooming Kiko telah SELESAI 100%! Kiko tampak sangat wangi, bersih, dan menawan diproses oleh tim kami. Resume catatan kesehatan & treatment bulu telah diterbitkan. Silakan jemput kesayangan Anda di Jeje Pet Care Grooming. Sampai jumpa! ❤️🐾',
       timestamp: isoAt(-1, 11, 0),
       channel: 'WhatsApp',
-      status: 'Delivered',
+      status: 'Simulated',
     },
     {
       id: 'demo-notif-4',
@@ -400,7 +384,7 @@ export function buildDemoLogs(): NotificationLog[] {
         '[WA] HORE! 🎉 Grooming Rocky telah SELESAI 100%! Rocky tampak sangat wangi, bersih, dan menawan. Silakan jemput kesayangan Anda di Jeje Pet Care Grooming. ❤️🐾',
       timestamp: isoAt(-30, 12, 30),
       channel: 'WhatsApp',
-      status: 'Delivered',
+      status: 'Simulated',
     },
   ];
 }
@@ -760,8 +744,14 @@ export function buildDemoClinicalFollowUps(): ClinicalFollowUp[] {
 export function seedDemoDataToStorage(write: (key: string, value: unknown) => void): void {
   write('jeje_cached_reservations', buildDemoReservations());
   write('jeje_cached_logs', buildDemoLogs());
-  write('jeje_cached_inventory', buildDemoInventory());
-  write('jeje_cached_pos_transactions', buildDemoPos());
+  const { catalog, tx, collections } = buildDemoServices();
+  write('jeje_cached_inventory', [...catalog, ...buildDemoInventory()]);
+  write('jeje_cached_pos_transactions', [tx, ...buildDemoPos()]);
+  const profiles = customers();
+  if (!profiles.some((item) => item.id === demoCustomer.id || item.email.toLowerCase() === demoCustomer.email)) {
+    write(customerKey, [...profiles, demoCustomer]);
+  }
+  for (const [key, value] of Object.entries(collections)) write(key, value);
   write('jeje_cached_activityLogs', buildDemoActivity());
   write('jpc_appointments', buildDemoAppointments());
   write('jpc_inpatients', buildDemoInpatients());

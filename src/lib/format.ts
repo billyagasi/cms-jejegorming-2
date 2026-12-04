@@ -42,8 +42,7 @@ export function formatDateTimeID(iso: string): string {
   return `${d} ${MONTHS_ID_SHORT[mo]} ${y}, ${hh}:${mi}`;
 }
 
-export function todayISO(): string {
-  const now = new Date();
+export function todayISO(now = new Date()): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
@@ -61,7 +60,8 @@ export function waLink(phone: string, message: string): string {
 }
 
 export function generateId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const suffix = Array.from(crypto.getRandomValues(new Uint32Array(3)), (value) => value.toString(36)).join('-');
+  return `${prefix}-${suffix}`;
 }
 
 /** CSV semicolon-delimited + BOM (kompatibel Excel locale Indonesia) */

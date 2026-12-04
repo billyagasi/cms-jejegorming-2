@@ -1,3 +1,7 @@
+import { useRbac } from '../../app/useRbac';
+import { generateId as newId } from '../../lib/format';
+import ExistingPatientField from '../clinical/ExistingPatientField';
+import type { ClinicalPatientOption } from '../clinical/clinicalPatients';
 import { useState, useEffect, useMemo } from 'react';
 import { Calendar, Contact, Heart, Sparkles, Truck, Award, Minus, Plus, Save } from 'lucide-react';
 import { Reservation, PetType, GroomingStep } from '../../types';
@@ -7,7 +11,7 @@ import Badge from '../../components/ui/Badge';
 import { Field, Input, Select, Textarea } from '../../components/ui/Input';
 import { SectionTitle } from '../../components/ui/Section';
 import SignaturePad from '../../components/common/SignaturePad';
-import { useAppConfig, useReservations } from '../../data-layer/hooks';
+import { useAppointments, useAppConfig, useReservations } from '../../data-layer/hooks';
 import { pushToast } from '../../components/ui/toastStore';
 import { formatRupiah, todayISO } from '../../lib/format';
 
@@ -32,6 +36,10 @@ export default function AddEditReservationModal({
   const { data: config } = useAppConfig();
   const { data: allReservations = [] } = useReservations();
 
+  const { can } = useRbac();
+  const { data: appointments = [] } = useAppointments();
+  const [overrideReason, setOverrideReason] = useState('');
+  const [visitId, setVisitId] = useState('');
   const packages = config?.packages?.length ? config.packages : [];
   const addons = config?.addons?.length ? config.addons : [];
   const vaccineOptions = config?.vaccinePresets?.length ? config.vaccinePresets : ['belum vaksin'];
@@ -55,6 +63,7 @@ export default function AddEditReservationModal({
   const [ownerEmail, setOwnerEmail] = useState('');
 
   const [petName, setPetName] = useState('');
+  const [linkedPatient, setLinkedPatient] = useState<ClinicalPatientOption>();
   const [petType, setPetType] = useState<PetType>('Kucing');
   const [petBreed, setPetBreed] = useState('');
   const [petAge, setPetAge] = useState('');
@@ -95,7 +104,10 @@ export default function AddEditReservationModal({
   // Populate field saat modal dibuka / berpindah reservation
   useEffect(() => {
     if (!isOpen) return;
+    setOverrideReason('');
+    setVisitId('');
     if (reservation) {
+      setLinkedPatient(undefined);
       setPetName(reservation.petName || '');
       setPetType(reservation.petType || 'Kucing');
       setPetBreed(reservation.petBreed || '');
@@ -130,6 +142,7 @@ export default function AddEditReservationModal({
       }
     } else {
       const pkg = packages[0];
+      setLinkedPatient(undefined);
       setPetName('');
       setPetType('Kucing');
       setPetBreed('');
@@ -155,36 +168,16 @@ export default function AddEditReservationModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, reservation, prefillDate, prefillSlot]);
 
-  const handleOwnerPhoneChange = (val: string) => {
-    setOwnerPhone(val);
-    const digits = val.replace(/[^0-9]/g, '');
-    if (digits.length >= 8) {
-      const match = allReservations.find((res) => {
-        const resDigits = (res.ownerPhone || '').replace(/[^0-9]/g, '');
-        return resDigits.startsWith(digits) || (resDigits.length >= 8 && digits.startsWith(resDigits.substring(0, 8)));
-      });
-      if (match) {
-        setOwnerName(match.ownerName || '');
-        setOwnerAddress(match.ownerAddress !== 'Belum diisi' ? match.ownerAddress || '' : '');
-        setOwnerEmail(match.ownerEmail !== 'Belum diisi' ? match.ownerEmail || '' : '');
-        setOwnerPhone(match.ownerPhone || '');
-        if (match.signatureData) setSignatureData(match.signatureData);
-      }
-    }
-  };
-
-  const handlePetNameChange = (val: string) => {
-    setPetName(val);
-    if (val.trim()) {
-      const match = allReservations.find(
-        (res) => res.petName && res.petName.trim().toLowerCase() === val.trim().toLowerCase()
-      );
-      if (match) {
-        setPetType(match.petType || 'Kucing');
-        setPetBreed(match.petBreed || '');
-        setPetGender(match.petGender || 'Jantan');
-      }
-    }
+  const selectPatient = (patient: ClinicalPatientOption | undefined) => {
+    setLinkedPatient(patient);
+    setOwnerName(patient?.ownerName ?? '');
+    setOwnerPhone(patient?.ownerPhone ?? '');
+    setOwnerAddress('');
+    setOwnerEmail('');
+    setPetName(patient?.petName ?? '');
+    setPetType(patient?.petType ?? 'Kucing');
+    setPetBreed(patient?.petBreed ?? '');
+    setSignatureData('');
   };
 
   const handlePackageChange = (pName: string) => {
@@ -238,7 +231,7 @@ export default function AddEditReservationModal({
     e.preventDefault();
 
     const validationError = validateBooking();
-    if (validationError) {
+    if (validationError && !(can('approve') && overrideReason.trim())) {
       pushToast({ tone: 'error', title: 'Validasi Gagal', message: validationError });
       return;
     }
@@ -265,7 +258,13 @@ export default function AddEditReservationModal({
     }
 
     const payload: Reservation = {
-      id: reservation?.id || `res-${Math.floor(1000 + Math.random() * 9000)}`,
+      ...reservation,
+      overrideReason: overrideReason.trim() || reservation?.overrideReason,
+      visitId: reservation?.visitId ?? (visitId || undefined),
+      customerId: reservation?.customerId ?? linkedPatient?.customerId,
+      petId: reservation?.petId ?? linkedPatient?.petId,
+      materialsUsed: reservation?.materialsUsed,
+      id: reservation?.id || newId('res'),
       ownerName,
       ownerPhone,
       ownerAddress,
@@ -298,7 +297,6 @@ export default function AddEditReservationModal({
     };
 
     onSave(payload);
-    onClose();
   };
 
   return (
@@ -339,7 +337,7 @@ export default function AddEditReservationModal({
               <Input
                 type="tel"
                 value={ownerPhone}
-                onChange={(e) => handleOwnerPhoneChange(e.target.value)}
+                onChange={(e) => setOwnerPhone(e.target.value)}
                 placeholder="Contoh: 081234567890"
                 required
               />
@@ -361,8 +359,11 @@ export default function AddEditReservationModal({
             </span>
           </SectionTitle>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Field label="Nama Peliharaan" required hint="Nama yang pernah terdaftar: data hewan terisi otomatis">
-              <Input value={petName} onChange={(e) => handlePetNameChange(e.target.value)} placeholder="Contoh: Milo, Chiko, Rocky" required />
+            {can('approve') && <Field label="Alasan pengecualian jadwal (bila diperlukan)"><Input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} /></Field>}
+            {linkedPatient && <Field label="Kunjungan klinik"><Select value={visitId} onChange={(e) => setVisitId(e.target.value)}><option value="">Kunjungan baru</option>{appointments.filter((a) => a.date === date && a.status !== 'Cancelled').flatMap((a) => a.pets.filter((p) => p.petId === linkedPatient.petId).map((p) => <option key={p.visitId} value={p.visitId}>{a.service?.name ?? 'Klinik'} · {p.visitId}</option>))}</Select></Field>}
+            {!reservation && <ExistingPatientField value={linkedPatient?.key ?? ''} onSelect={(patient) => { setVisitId(''); selectPatient(patient); }} />}
+            <Field label="Nama Peliharaan" required>
+              <Input value={petName} onChange={(e) => setPetName(e.target.value)} placeholder="Contoh: Milo, Chiko, Rocky" required />
             </Field>
             <Field label="Jenis Hewan" required>
               <Select value={petType} onChange={(e) => setPetType(e.target.value as PetType)}>
@@ -506,7 +507,7 @@ export default function AddEditReservationModal({
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Tanggal Booking" required>
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+                <Input type="date" value={date} onChange={(e) => { setVisitId(''); setDate(e.target.value); }} required />
               </Field>
               <Field label="Sesi Waktu" required>
                 <Select value={timeSlot} onChange={(e) => setTimeSlot(e.target.value)}>

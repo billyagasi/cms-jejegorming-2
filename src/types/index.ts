@@ -5,6 +5,9 @@ export type ReservationStatus = 'Waiting' | 'In_Progress' | 'Completed' | 'Cance
 export type StepStatus = 'pending' | 'ongoing' | 'completed';
 
 export interface GroomingStep {
+  startedAt?: string;
+  finishedAt?: string;
+  findings?: string;
   id: string;
   name: string;
   status: StepStatus;
@@ -19,6 +22,10 @@ export interface SelectedAddOn {
 }
 
 export interface ResumeGrooming {
+  inspector?: string;
+  additionalConsent?: string;
+  beforePhoto?: string;
+  afterPhoto?: string;
   weight?: number;
   bodyTemp?: number;
   skinCondition: string;
@@ -38,6 +45,13 @@ export interface ResumeGrooming {
 }
 
 export interface Reservation {
+  overrideReason?: string;
+  overrideActor?: string;
+  visitId?: string;
+  bookingId?: string;
+  registrationId?: string;
+  customerId?: string;
+  petId?: string;
   id: string;
   ownerName: string;
   ownerPhone: string;
@@ -96,10 +110,11 @@ export interface NotificationLog {
   message: string;
   timestamp: string;
   channel: 'WhatsApp' | 'SMS' | 'Email';
-  status: 'Pending' | 'Sent' | 'Delivered' | 'Failed';
+  status: 'Pending' | 'Sent' | 'Delivered' | 'Failed' | 'Simulated' | 'Opened';
 }
 
 export interface RoleAccount {
+  actions?: import('../app/permissions').StaffAction[];
   role: string;
   username: string;
   password: string;
@@ -107,6 +122,9 @@ export interface RoleAccount {
 }
 
 export interface InventoryItem {
+  shop?: { description: string; photo?: string };
+  sku?: string;
+  storageLocation?: string;
   id: string;
   name: string;
   category: string;
@@ -137,6 +155,10 @@ export interface SpecialHoliday {
 }
 
 export interface POSItem {
+  visitIds?: string[];
+  petIds?: string[];
+  visitId?: string;
+  petId?: string;
   itemId?: string;
   itemName: string;
   itemType: 'pembelian' | 'alat' | 'jasa' | string;
@@ -148,6 +170,11 @@ export interface POSItem {
 }
 
 export interface POSGroomingTransaction {
+  payments?: import('../data-layer/payments').PaymentEntry[];
+  customerId?: string;
+  sources?: { kind: 'clinic' | 'grooming' | 'hotel' | 'shop' | 'inpatient' | 'surgery' | 'vaccine'; id: string }[];
+  source?: { kind: 'clinic' | 'grooming' | 'hotel' | 'shop' | 'inpatient' | 'surgery' | 'vaccine'; id: string };
+  cashier?: string;
   id: string;
   ownerName: string;
   ownerPhone: string;
@@ -245,6 +272,11 @@ export interface ReservationMaterial {
 }
 
 export interface AppointmentPet {
+  differentialDiagnosis?: string;
+  treatmentPlan?: string;
+  followUpDate?: string;
+  visitId?: string;
+  petId?: string;
   petName: string;
   petType: PetType;
   petBreed: string;
@@ -274,6 +306,12 @@ export interface AppointmentPet {
 }
 
 export interface Appointment {
+  overrideReason?: string;
+  overrideActor?: string;
+  amendments?: { petId: string; reason: string; note: string; actor: string; timestamp: string }[];
+  bookingId?: string;
+  registrationId?: string;
+  customerId?: string;
   id: string;
   ownerName: string;
   ownerPhone: string;
@@ -310,6 +348,7 @@ export interface Appointment {
   createdAt: string;
   /** Bill ditutup (sudah dibayar & stok obat dipotong) */
   billClosed?: boolean;
+  inventoryCommittedAt?: string;
   payment?: {
     method: 'Cash' | 'Transfer' | 'QRIS' | 'Debit' | string;
     amountPaid?: number;
@@ -347,6 +386,11 @@ export interface InpatientNote {
 
 /** Snapshot pasien disimpan agar riwayat rawat inap tidak berubah saat data sumber berubah. */
 export interface Inpatient {
+  dischargeApproval?: { actor: string; role: string; timestamp: string };
+  admissionPlan?: string;
+  consentSigner?: string;
+  customerId?: string;
+  petId?: string;
   id: string;
   appointmentId?: string;
   appointmentPetIndex?: number;
@@ -372,6 +416,8 @@ export interface Inpatient {
 // --- Operasi, vaksinasi, dan tindak lanjut klinis ---
 
 export interface ClinicalPatientSnapshot {
+  customerId?: string;
+  petId?: string;
   petName: string;
   petType: PetType;
   petBreed?: string;
@@ -393,6 +439,10 @@ export interface SurgeryResourceItem {
 }
 
 export interface Surgery {
+  dischargeApproval?: Inpatient['dischargeApproval'];
+  consentSigner?: string;
+  estimate?: number;
+  preOpAssessment?: string;
   id: string;
   patient: ClinicalPatientSnapshot;
   procedureName: string;
@@ -418,6 +468,9 @@ export interface Surgery {
 export type VaccinationStatus = 'Aktif' | 'Perlu Booster' | 'Terlambat' | 'Selesai' | 'Dibatalkan';
 
 export interface VaccinationRecord {
+  boosterSlot?: string;
+  expiresOn?: string;
+  proof?: string;
   id: string;
   patient: ClinicalPatientSnapshot;
   vaccineName: string;
@@ -455,6 +508,7 @@ export interface ClinicalFollowUp {
 }
 
 export interface AppointmentSettings {
+  doctorDays?: Record<string, number[]>;
   /** Jam praktik, cth. '09:00 - 10:00' */
   sessionHours: string[];
   /** Kuota hewan per slot jam (default 2) */
@@ -473,6 +527,7 @@ export interface ClinicalService {
 }
 
 export interface AppConfig {
+  clinicalRates?: import('../data-layer/clinicalCharges').ClinicalRates;
   packages: PackageItem[];
   addons: AddOnItem[];
   transportPresets: TransportPreset[];

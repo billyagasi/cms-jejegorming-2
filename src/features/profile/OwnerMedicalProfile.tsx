@@ -1,3 +1,8 @@
+import StaffActionButton from '../../app/StaffActionButton';
+import { Input } from '../../components/ui/Input';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { getRepository } from '../../data-layer';
+import { useAppStore } from '../../app/store';
 import { useMemo, useState } from 'react';
 import { BookOpen, Search, ChevronDown, PawPrint, FileDown, CreditCard, FileSignature, Trash2, Plus, HeartPulse, Syringe, BellRing } from 'lucide-react';
 import jsPDF from 'jspdf';
@@ -19,6 +24,7 @@ interface OwnerMedicalProfileProps {
 }
 
 interface GroupedPet {
+  id: string;
   petName: string;
   petType: string;
   petBreed: string;
@@ -31,6 +37,7 @@ interface GroupedPet {
 }
 
 interface GroupedOwner {
+  id: string;
   ownerName: string;
   ownerPhone: string;
   ownerAddress?: string;
@@ -49,6 +56,15 @@ type TimelineEntry = {
 };
 
 export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservation }: OwnerMedicalProfileProps) {
+  const qc = useQueryClient();
+  const actor = useAppStore((state) => state.session);
+  const amend = useMutation({
+    mutationFn: (data: { id: string; pet: string; reason: string; note: string }) => {
+      if (!actor) throw new Error('Sesi staf diperlukan.');
+      return getRepository().amendAppointment(data.id, data.pet, data.reason, data.note, actor.username);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['appointments'] }),
+  });
   const { data: reservations = [] } = useReservations();
   const { data: appointments = [] } = useAppointments();
   const { data: surgeries = [] } = useSurgeries();
@@ -69,9 +85,10 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
   const groups = useMemo(() => {
     const ownerMap = new Map<string, GroupedOwner>();
     reservations.forEach((r) => {
-      const key = r.ownerPhone.trim();
+      const key = r.customerId ?? r.id;
       if (!ownerMap.has(key)) {
         ownerMap.set(key, {
+          id: key,
           ownerName: r.ownerName,
           ownerPhone: r.ownerPhone,
           ownerAddress: r.ownerAddress,
@@ -80,40 +97,41 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
         });
       }
       const owner = ownerMap.get(key)!;
-      let pet = owner.pets.find((p) => p.petName.toLowerCase() === r.petName.toLowerCase());
+      let pet = owner.pets.find((p) => p.id === (r.petId ?? r.id));
       if (!pet) {
-        pet = { petName: r.petName, petType: r.petType, petBreed: r.petBreed, history: [], apptHistory: [], surgeries: [], vaccinations: [], followUps: [] };
+        pet = { id: r.petId ?? r.id, petName: r.petName, petType: r.petType, petBreed: r.petBreed, history: [], apptHistory: [], surgeries: [], vaccinations: [], followUps: [] };
         owner.pets.push(pet);
       }
       pet.history.push(r);
     });
     // Riwayat appointment klinik masuk ke timeline hewan yang sama
     appointments.forEach((appt) => {
-      const ownerKey = appt.ownerPhone.trim();
+      const ownerKey = appt.customerId ?? appt.id;
       let owner = ownerMap.get(ownerKey);
       if (!owner) {
-        owner = { ownerName: appt.ownerName, ownerPhone: appt.ownerPhone, ownerAddress: appt.ownerAddress, ownerEmail: appt.ownerEmail, pets: [] };
+        owner = { id: ownerKey, ownerName: appt.ownerName, ownerPhone: appt.ownerPhone, ownerAddress: appt.ownerAddress, ownerEmail: appt.ownerEmail, pets: [] };
         ownerMap.set(ownerKey, owner);
       }
-      appt.pets.forEach((p) => {
-        let pet = owner.pets.find((x) => x.petName.toLowerCase() === p.petName.toLowerCase());
+      appt.pets.forEach((p, index) => {
+        const petId = p.petId ?? `PET-appt-${appt.id}-${index}`;
+        let pet = owner.pets.find((x) => x.id === petId);
         if (!pet) {
-          pet = { petName: p.petName, petType: p.petType, petBreed: p.petBreed, history: [], apptHistory: [], surgeries: [], vaccinations: [], followUps: [] };
+          pet = { id: petId, petName: p.petName, petType: p.petType, petBreed: p.petBreed, history: [], apptHistory: [], surgeries: [], vaccinations: [], followUps: [] };
           owner.pets.push(pet);
         }
         pet.apptHistory.push(appt);
       });
     });
-    const ensureClinicalPet = (patient: { ownerPhone: string; ownerName: string; petName: string; petType: string; petBreed?: string }): GroupedPet => {
-        const ownerKey = patient.ownerPhone.trim();
+    const ensureClinicalPet = (patient: { customerId?: string; petId?: string; ownerPhone: string; ownerName: string; petName: string; petType: string; petBreed?: string }): GroupedPet => {
+        const ownerKey = patient.customerId ?? patient.petId ?? patient.ownerPhone;
         let owner = ownerMap.get(ownerKey);
         if (!owner) {
-          owner = { ownerName: patient.ownerName, ownerPhone: patient.ownerPhone, pets: [] };
+          owner = { id: ownerKey, ownerName: patient.ownerName, ownerPhone: patient.ownerPhone, pets: [] };
           ownerMap.set(ownerKey, owner);
         }
-        let pet = owner.pets.find((entry) => entry.petName.toLowerCase() === patient.petName.toLowerCase());
+        let pet = owner.pets.find((entry) => entry.id === patient.petId);
         if (!pet) {
-          pet = { petName: patient.petName, petType: patient.petType, petBreed: patient.petBreed || '-', history: [], apptHistory: [], surgeries: [], vaccinations: [], followUps: [] };
+          pet = { id: patient.petId ?? ownerKey, petName: patient.petName, petType: patient.petType, petBreed: patient.petBreed || '-', history: [], apptHistory: [], surgeries: [], vaccinations: [], followUps: [] };
           owner.pets.push(pet);
         }
         return pet;
@@ -183,7 +201,7 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
           line = `[GROOMING] ${r.date} ${r.timeSlot} — ${r.packageType} [${r.status}] ${r.resume ? `| ${r.resume.groomingNotes}` : ''}`;
         } else if (entry.appt) {
           const a = entry.appt;
-          const petAppt = a.pets.find((x) => x.petName.toLowerCase() === pet.petName.toLowerCase());
+          const petAppt = a.pets.find((x) => x.petId === pet.id);
           const bill = a.billClosed ? `Bill LUNAS (${a.payment?.method})` : 'Bill belum ditutup';
           line = `[KLINIK] ${a.date} ${a.timeSlot} — ${a.doctorName || '-'} | ${petAppt?.reasons.join(', ') || '-'} | ${petAppt?.diagnosis || 'Belum ada diagnosis'} | ${bill}`;
         } else if (entry.surgery) {
@@ -238,7 +256,7 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
       ) : (
         <div className="space-y-4">
           {groups.map((owner) => {
-            const ownerKey = owner.ownerPhone;
+            const ownerKey = owner.id;
             const isOpen = expandedOwner === ownerKey;
             const loyalty = loyaltyForOwner(owner);
             return (
@@ -260,9 +278,9 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
                     <Button variant="secondary" size="sm" onClick={() => setMembershipOwner(owner)}>
                       <CreditCard size={13} /> Membership
                     </Button>
-                    <Button variant="secondary" size="sm" onClick={() => exportOwnerPdf(owner)}>
+                    <StaffActionButton action="export" variant="secondary" size="sm" onClick={() => exportOwnerPdf(owner)}>
                       <FileDown size={13} /> PDF
-                    </Button>
+                    </StaffActionButton>
                     <Button size="sm" onClick={() => onOpenEditReservation(null)}>
                       <Plus size={13} /> Booking
                     </Button>
@@ -272,7 +290,7 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
                 {isOpen && (
                   <div className="animate-fade-in mt-4 space-y-3 border-t border-dashed border-slate-200 pt-4 dark:border-slate-800">
                     {owner.pets.map((pet) => {
-                      const petKey = `${ownerKey}-${pet.petName}`;
+                      const petKey = `${ownerKey}-${pet.id}`;
                       const petOpen = expandedPet === petKey;
                       const latest = pet.history[0];
                       return (
@@ -303,7 +321,8 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
                                 : entry.kind === 'followup' && entry.followUp ? <ClinicalEventCard key={`f-${entry.followUp.id}`} tone="amber" icon={<BellRing size={14} />} label="Follow-up" date={entry.followUp.followUpDate} title={entry.followUp.sourceType} status={entry.followUp.status} detail={entry.followUp.recommendedAction} />
                                 : entry.kind === 'appointment' && entry.appt ? (() => {
                                   const appt = entry.appt;
-                                  const petAppt = appt.pets.find((x) => x.petName.toLowerCase() === pet.petName.toLowerCase()) || appt.pets[0];
+                                  const petAppt = appt.pets.find((x) => x.petId === pet.id);
+                                  if (!petAppt) return null;
                                   const billTotalAppt = petAppt.treatments.reduce((s, t) => s + t.subtotal, 0);
                                   return (
                                     <div key={appt.id} className="rounded-lg border border-sky-200 bg-sky-50/50 p-3 dark:border-sky-900 dark:bg-sky-950/20">
@@ -322,6 +341,13 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
                                           </Badge>
                                         </div>
                                       </div>
+                                      {appt.status === 'Completed' && <details className="my-2 text-xs"><summary>Koreksi rekam medis</summary>
+                                        {appt.amendments?.filter((entry) => entry.petId === pet.id).map((entry,i) => <p key={i}>{entry.timestamp} · {entry.actor} · {entry.reason} · {entry.note}</p>)}
+                                        <form className="mt-2 space-y-2" onSubmit={(e) => {
+                                          e.preventDefault(); const form = e.currentTarget; const data = new FormData(form);
+                                          amend.mutate({ id: appt.id, pet: pet.id, reason: String(data.get('reason')), note: String(data.get('note')) }, { onSuccess: () => form.reset() });
+                                        }}><Input required name="reason" aria-label="Alasan koreksi" placeholder="Alasan koreksi" /><Input required name="note" aria-label="Catatan koreksi" placeholder="Catatan koreksi" /><Button type="submit" disabled={amend.isPending}>Simpan amendment</Button></form>
+                                      </details>}
                                       <div className="mt-2 space-y-1 rounded-lg bg-white p-2.5 text-[10.5px] dark:bg-slate-900">
                                         <p className="text-slate-600 dark:text-slate-300">📋 {petAppt.reasons.join(', ')}</p>
                                         <p className="text-slate-600 dark:text-slate-300">📝 {petAppt.conditionStory}</p>
@@ -349,7 +375,7 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
                                   );
                                 })() : (() => {
                                   const res = entry.res!;
-                                  const photos = parsePhotoUrls(res.photos ?? res.photoUrl);
+                                  const photos = [...new Set([res.resume?.beforePhoto, res.resume?.afterPhoto, ...parsePhotoUrls(res.photos ?? res.photoUrl)].filter((url): url is string => !!url))];
                                   return (
                                     <div key={res.id} className="rounded-lg border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-950/40">
                                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -380,7 +406,7 @@ export default function OwnerMedicalProfile({ onOpenResume, onOpenEditReservatio
 
                                       {photos.length > 0 && (
                                         <div className="mt-2 flex flex-wrap gap-1.5">
-                                          {photos.slice(0, 6).map((url, i) => (
+                                          {photos.map((url, i) => (
                                             <img key={i} src={url} alt={`Foto ${i + 1}`} className="h-12 w-12 rounded-lg border border-slate-200 object-cover dark:border-slate-700" />
                                           ))}
                                         </div>

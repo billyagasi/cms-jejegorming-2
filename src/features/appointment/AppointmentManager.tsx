@@ -1,3 +1,8 @@
+import { exportServicePdf } from '../services/documentPdf';
+import StaffActionButton from '../../app/StaffActionButton';
+import { useRbac } from '../../app/useRbac';
+import ExistingPatientField from '../clinical/ExistingPatientField';
+import type { ClinicalPatientOption } from '../clinical/clinicalPatients';
 import { useEffect, useMemo, useState } from 'react';
 import { jsPDF } from 'jspdf';
 import { ArrowLeft, ArrowRight, BedDouble, CalendarRange, CheckCircle2, CircleCheckBig, ClipboardCheck, Clock, FileHeart, FileUp, ListChecks, Megaphone, MessageCircle, Pencil, Pill, Printer, Search, Stethoscope, Trash2, UserCheck, UserPlus, Wallet, XCircle } from 'lucide-react';
@@ -10,7 +15,7 @@ import EmptyState from '../../components/ui/EmptyState';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { Field, Input, Select, Textarea } from '../../components/ui/Input';
 import { StatCard } from '../../components/ui/Section';
-import { useAppointments, useSaveAppointment, useDeleteAppointment, useAddActivityLog, useAddNotificationLog, useAppConfig, useInventory, useSaveInventoryItem } from '../../data-layer/hooks';
+import { useAppointments, useReservations, useSaveAppointment, useDeleteAppointment, useAddActivityLog, useAddNotificationLog, useAppConfig, useInventory } from '../../data-layer/hooks';
 import { useAppStore } from '../../app/store';
 import { formatRupiah, formatDateTimeID, formatDayDateID, generateId, todayISO } from '../../lib/format';
 import { pushToast } from '../../components/ui/toastStore';
@@ -29,7 +34,6 @@ export default function AppointmentManager() {
   const addNotificationLog = useAddNotificationLog();
   const { data: config } = useAppConfig();
   const { data: inventory = [] } = useInventory();
-  const saveInventory = useSaveInventoryItem();
   const session = useAppStore((s) => s.session);
   const setTab = useAppStore((s) => s.setTab);
   const setInpatientPrefill = useAppStore((s) => s.setInpatientPrefill);
@@ -125,7 +129,7 @@ export default function AppointmentManager() {
       message,
       timestamp: new Date().toISOString(),
       channel: 'WhatsApp',
-      status: 'Delivered',
+      status: 'Simulated',
     });
   };
 
@@ -194,28 +198,14 @@ export default function AppointmentManager() {
     });
   };
 
-  /** Tutup bill: simpan payment, tandai closed, status Completed, potong stok inventaris. */
-  const closeBill = (appt: Appointment, payment: NonNullable<Appointment['payment']>) => {
-    if (appt.billClosed) return;
-
-    // Deduksi stok untuk item ber-link inventaris
-    appt.pets.forEach((pet) =>
-      pet.treatments.forEach((t) => {
-        if (!t.itemId) return;
-        const inv = inventory.find((i) => i.id === t.itemId);
-        if (inv) {
-          saveInventory.mutate({ ...inv, stock: Math.max(0, inv.stock - t.quantity), lastUpdated: todayISO() });
-        }
-      })
-    );
-
-    const closed: Appointment = { ...appt, billClosed: true, payment, status: 'Completed', completedAt: new Date().toISOString() };
-    saveAppointment.mutate(closed, {
+  const finishExam = (appt: Appointment) => {
+    if (appt.billClosed || appt.status !== 'In_Progress') return;
+    const completed: Appointment = { ...appt, status: 'Completed', completedAt: new Date().toISOString() };
+    saveAppointment.mutate(completed, {
       onSuccess: () => {
-        log('Tutup Bill', appt.id, appt.ownerName, `Bill appointment ditutup — ${formatRupiah(billTotal(closed))} (${payment.method})`);
-        pushToast({ tone: 'success', title: 'Bill Ditutup', message: `Invoice ${formatRupiah(billTotal(closed))} lunas. Stok obat/produk terpotong.` });
-        setDetail(closed);
-        setInvoiceAppt(closed);
+        log('Pemeriksaan Selesai', appt.id, appt.ownerName, 'Tagihan tersedia di POS.');
+        setDetail(completed);
+        pushToast({ tone: 'success', title: 'Pemeriksaan selesai', message: 'Pembayaran dapat dicatat di POS Kasir.' });
       },
     });
   };
@@ -226,9 +216,9 @@ export default function AppointmentManager() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-3">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-lg shadow-emerald-950/30"><ClipboardCheck size={20} /></div>
-            <div><h2 className="font-display text-base font-bold">Command Center Layanan Klinik</h2><p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-white/65">Verifikasi booking, check-in antrean, pemeriksaan, rekam medis, billing, dan handoff Rawat Inap dalam satu alur.</p></div>
+            <div><h2 className="font-display text-base font-bold">Antrean Klinik</h2><p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-white/65">Verifikasi booking, check-in antrean, pemeriksaan, rekam medis, billing, dan handoff Rawat Inap dalam satu alur.</p></div>
           </div>
-          <div className="flex flex-wrap gap-2"><Button size="sm" variant="secondary" onClick={() => setWalkInOpen(true)}><UserPlus size={13} /> Walk-in</Button><Button size="sm" onClick={callNextQueue}><Megaphone size={13} /> {nextCallable ? `Panggil ${nextCallable.queueNumber}` : 'Panggil Berikutnya'}</Button><Badge tone="amber"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" /> {waiting} perlu verifikasi</Badge></div>
+          <div className="flex flex-wrap gap-2"><StaffActionButton action="create" size="sm" variant="secondary" onClick={() => setWalkInOpen(true)}><UserPlus size={13} /> Walk-in</StaffActionButton><Button size="sm" onClick={callNextQueue}><Megaphone size={13} /> {nextCallable ? `Panggil ${nextCallable.queueNumber}` : 'Panggil Berikutnya'}</Button><Badge tone="amber"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500" /> {waiting} perlu verifikasi</Badge></div>
         </div>
       </Card>
 
@@ -312,8 +302,8 @@ export default function AppointmentManager() {
                     <StageRail appointment={appt} />
                   </div>
                   <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-                    {stage === 'Pending' && <Button size="sm" variant="success" onClick={() => confirmAppointment(appt)}><CheckCircle2 size={12} /> Konfirmasi</Button>}
-                    {stage === 'Confirmed' && <Button size="sm" onClick={() => checkInAppointment(appt)}><ListChecks size={12} /> Check-in</Button>}
+                    {stage === 'Pending' && <StaffActionButton action="approve" size="sm" variant="success" onClick={() => confirmAppointment(appt)}><CheckCircle2 size={12} /> Konfirmasi</StaffActionButton>}
+                    {stage === 'Confirmed' && <StaffActionButton action="edit" size="sm" onClick={() => checkInAppointment(appt)}><ListChecks size={12} /> Check-in</StaffActionButton>}
                     <Button size="sm" variant="secondary" onClick={() => setDetail(appt)}>
                       <Pencil size={12} /> Kelola
                     </Button>
@@ -352,12 +342,12 @@ export default function AppointmentManager() {
           })
         }
         onPreviewInvoice={(appt) => setInvoiceAppt(appt)}
-        onCloseBill={closeBill}
+        onFinishExam={finishExam}
       />
 
       {/* Invoice print */}
       <InvoiceModal appointment={invoiceAppt} onClose={() => setInvoiceAppt(null)} />
-      <WalkInModal open={walkInOpen} appointments={appointments} doctors={config?.doctors ?? []} services={config?.clinicalServices ?? []} onClose={() => setWalkInOpen(false)} onSave={(appointment) => saveAppointment.mutate(appointment, { onSuccess: () => { log('Tambah Walk-in', appointment.id, appointment.ownerName, `Nomor antrean ${appointment.queueNumber}`); setWalkInOpen(false); pushToast({ tone: 'success', title: `Walk-in ${appointment.queueNumber}`, message: 'Pasien langsung masuk antrean pemeriksaan.' }); } })} />
+      {walkInOpen && <WalkInModal open={walkInOpen} slots={config?.appointmentSettings.sessionHours ?? []} appointments={appointments} doctors={config?.doctors ?? []} services={config?.clinicalServices ?? []} onClose={() => setWalkInOpen(false)} onSave={(appointment) => saveAppointment.mutate(appointment, { onSuccess: () => { log('Tambah Walk-in', appointment.id, appointment.ownerName, `Nomor antrean ${appointment.queueNumber}`); setWalkInOpen(false); pushToast({ tone: 'success', title: `Walk-in ${appointment.queueNumber}`, message: 'Pasien langsung masuk antrean pemeriksaan.' }); } })} />}
 
       <ConfirmDialog
         isOpen={!!deleteTarget}
@@ -385,11 +375,28 @@ function billTotal(appt: Appointment): number {
   );
 }
 
-function WalkInModal({ open, appointments, doctors, services, onClose, onSave }: { open: boolean; appointments: Appointment[]; doctors: string[]; services: ClinicalService[]; onClose: () => void; onSave: (appointment: Appointment) => void }) {
+function WalkInModal({ open, slots, appointments, doctors, services, onClose, onSave }: { open: boolean; slots: string[]; appointments: Appointment[]; doctors: string[]; services: ClinicalService[]; onClose: () => void; onSave: (appointment: Appointment) => void }) {
   const [ownerName, setOwnerName] = useState(''); const [ownerPhone, setOwnerPhone] = useState(''); const [petName, setPetName] = useState(''); const [petType, setPetType] = useState<PetType>('Kucing'); const [petBreed, setPetBreed] = useState(''); const [doctorName, setDoctorName] = useState(doctors[0] || ''); const [serviceName, setServiceName] = useState(services[0]?.name || ''); const [complaint, setComplaint] = useState(''); const [error, setError] = useState('');
-  if (!open) return null;
-  const submit = () => { if (!ownerName.trim() || !ownerPhone.trim() || !petName.trim() || !doctorName || !complaint.trim()) { setError('Pemilik, WhatsApp, pasien, dokter, dan keluhan wajib diisi.'); return; } const now = new Date().toISOString(); const service = services.find((item) => item.name === serviceName); onSave({ id: generateId('APT-WI'), ownerName: ownerName.trim(), ownerPhone: ownerPhone.trim(), date: todayISO(), timeSlot: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }), doctorName, service, accommodation: 'Walk-in', pets: [{ petName: petName.trim(), petType, petBreed: petBreed.trim() || '-', reasons: ['Walk-in'], conditionStory: complaint.trim(), complaints: [], preVisitAnswers: [], treatments: [] }], status: 'In_Progress', confirmedAt: now, checkedInAt: now, queueNumber: nextQueueNumber(appointments, todayISO()), notes: 'Registrasi walk-in oleh staf.', createdAt: now }); };
-  return <Modal isOpen={open} onClose={onClose} title="Registrasi Walk-in" subtitle="Pasien langsung check-in dan memperoleh nomor antrean" icon={<UserPlus size={18} />} size="lg" footer={<><Button variant="secondary" onClick={onClose}>Batal</Button><Button onClick={submit}>Masukkan Antrean</Button></>}><div className="space-y-4"><div className="grid gap-3 md:grid-cols-2"><Field label="Nama Pemilik" required><Input value={ownerName} onChange={(event) => setOwnerName(event.target.value)} /></Field><Field label="Nomor WhatsApp" required><Input value={ownerPhone} onChange={(event) => setOwnerPhone(event.target.value)} /></Field><Field label="Nama Pasien" required><Input value={petName} onChange={(event) => setPetName(event.target.value)} /></Field><Field label="Jenis Hewan"><Select value={petType} onChange={(event) => setPetType(event.target.value as PetType)}>{['Kucing', 'Anjing', 'Kelinci', 'Lainnya'].map((item) => <option key={item}>{item}</option>)}</Select></Field><Field label="Ras"><Input value={petBreed} onChange={(event) => setPetBreed(event.target.value)} /></Field><Field label="Dokter" required><Select value={doctorName} onChange={(event) => setDoctorName(event.target.value)}><option value="">Pilih dokter</option>{doctors.map((item) => <option key={item}>{item}</option>)}</Select></Field><Field label="Layanan"><Select value={serviceName} onChange={(event) => setServiceName(event.target.value)}><option value="">Pemeriksaan umum</option>{services.map((item) => <option key={item.name}>{item.name}</option>)}</Select></Field></div><Field label="Keluhan Utama" required><Textarea value={complaint} onChange={(event) => setComplaint(event.target.value)} placeholder="Ceritakan kondisi pasien secara singkat…" /></Field>{error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600">{error}</p>}</div></Modal>;
+  const [slot, setSlot] = useState(slots[0] ?? '');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [visitId, setVisitId] = useState('');
+  const { data: grooming = [] } = useReservations();
+  const { can } = useRbac();
+  const [linkedPatient, setLinkedPatient] = useState<ClinicalPatientOption>();
+  const selectPatient = (patient: ClinicalPatientOption | undefined) => {
+    setVisitId('');
+    setLinkedPatient(patient);
+    setOwnerName(patient?.ownerName ?? '');
+    setOwnerPhone(patient?.ownerPhone ?? '');
+    setPetName(patient?.petName ?? '');
+    setPetType(patient?.petType ?? 'Kucing');
+    setPetBreed(patient?.petBreed ?? '');
+  };
+  const submit = () => { if (!ownerName.trim() || !ownerPhone.trim() || !petName.trim() || !doctorName || !complaint.trim()) { setError('Pemilik, WhatsApp, pasien, dokter, dan keluhan wajib diisi.'); return; } const now = new Date().toISOString(); const service = services.find((item) => item.name === serviceName); onSave({ id: generateId('APT-WI'), customerId: linkedPatient?.customerId, ownerName: ownerName.trim(), ownerPhone: ownerPhone.trim(), date: todayISO(), timeSlot: slot, overrideReason: overrideReason.trim() || undefined, doctorName, service, accommodation: 'Walk-in', pets: [{ visitId: visitId || undefined, petId: linkedPatient?.petId, petName: petName.trim(), petType, petBreed: petBreed.trim() || '-', reasons: ['Walk-in'], conditionStory: complaint.trim(), complaints: [], preVisitAnswers: [], treatments: [] }], status: 'In_Progress', confirmedAt: now, checkedInAt: now, queueNumber: nextQueueNumber(appointments, todayISO()), notes: 'Registrasi walk-in oleh staf.', createdAt: now }); };
+  return <Modal isOpen={open} onClose={onClose} title="Registrasi Walk-in" subtitle="Pasien langsung check-in dan memperoleh nomor antrean" icon={<UserPlus size={18} />} size="lg" footer={<><Button variant="secondary" onClick={onClose}>Batal</Button><Button onClick={submit}>Masukkan Antrean</Button></>}><div className="space-y-4"><div className="grid gap-3 md:grid-cols-2"><ExistingPatientField value={linkedPatient?.key ?? ''} onSelect={selectPatient} /><Field label="Nama Pemilik" required><Input value={ownerName} onChange={(event) => setOwnerName(event.target.value)} /></Field><Field label="Nomor WhatsApp" required><Input value={ownerPhone} onChange={(event) => setOwnerPhone(event.target.value)} /></Field><Field label="Nama Pasien" required><Input value={petName} onChange={(event) => setPetName(event.target.value)} /></Field><Field label="Jenis Hewan"><Select value={petType} onChange={(event) => setPetType(event.target.value as PetType)}>{['Kucing', 'Anjing', 'Kelinci', 'Lainnya'].map((item) => <option key={item}>{item}</option>)}</Select></Field><Field label="Ras"><Input value={petBreed} onChange={(event) => setPetBreed(event.target.value)} /></Field><Field label="Dokter" required><Select value={doctorName} onChange={(event) => setDoctorName(event.target.value)}><option value="">Pilih dokter</option>{doctors.map((item) => <option key={item}>{item}</option>)}</Select></Field><Field label="Layanan"><Select value={serviceName} onChange={(event) => setServiceName(event.target.value)}><option value="">Pemeriksaan umum</option>{services.map((item) => <option key={item.name}>{item.name}</option>)}</Select></Field></div><Field label="Sesi praktik"><Select value={slot} onChange={(e) => setSlot(e.target.value)}>{slots.map((item) => <option key={item}>{item}</option>)}</Select></Field>
+        {linkedPatient && <Field label="Kunjungan pasien"><Select value={visitId} onChange={(e) => setVisitId(e.target.value)}><option value="">Kunjungan baru</option>{grooming.filter((r) => r.petId === linkedPatient.petId && r.date === todayISO() && r.status !== 'Cancelled').map((r) => <option key={r.id} value={r.visitId}>{r.packageType} · {r.visitId}</option>)}</Select></Field>}
+        {can('approve') && <Field label="Alasan pengecualian jadwal (bila diperlukan)"><Input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} /></Field>}
+        <Field label="Keluhan Utama" required><Textarea value={complaint} onChange={(event) => setComplaint(event.target.value)} placeholder="Ceritakan kondisi pasien secara singkat…" /></Field>{error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-600">{error}</p>}</div></Modal>;
 }
 
 // ================== DETAIL MODAL ==================
@@ -404,7 +411,7 @@ function AppointmentDetailModal({
   onReferInpatient,
   onSave,
   onPreviewInvoice,
-  onCloseBill,
+  onFinishExam,
 }: {
   appointment: Appointment | null;
   inventory: { id: string; name: string; stock: number; sellingPrice?: number }[];
@@ -415,25 +422,13 @@ function AppointmentDetailModal({
   onReferInpatient: (appt: Appointment, petIndex: number) => void;
   onSave: (appt: Appointment) => void;
   onPreviewInvoice: (appt: Appointment) => void;
-  onCloseBill: (appt: Appointment, payment: NonNullable<Appointment['payment']>) => void;
+  onFinishExam: (appt: Appointment) => void;
 }) {
   const { data: config } = useAppConfig();
+  const { can } = useRbac();
   const clinicItems = config?.clinicItems ?? [];
   const [draft, setDraft] = useState<Appointment | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState('Cash');
-  const [amountPaid, setAmountPaid] = useState(0);
-
-  useEffect(() => {
-    setDraft(appointment);
-    if (appointment?.payment) {
-      setPaymentMethod(appointment.payment.method);
-      setAmountPaid(appointment.payment.amountPaid || 0);
-    } else {
-      const total = appointment ? billTotal(appointment) : 0;
-      setPaymentMethod('Cash');
-      setAmountPaid(total);
-    }
-  }, [appointment]);
+  useEffect(() => setDraft(appointment), [appointment]);
 
   if (!draft) return null;
 
@@ -485,8 +480,6 @@ function AppointmentDetailModal({
   };
 
   const total = billTotal(draft);
-  const change = Math.max(0, amountPaid - total);
-  const canClose = total > 0 && amountPaid >= total;
 
   return (
     <Modal
@@ -499,8 +492,8 @@ function AppointmentDetailModal({
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex gap-1.5">
-            {appointmentStage(draft) === 'Pending' && <Button size="sm" variant="success" onClick={() => onConfirm(draft)}><CheckCircle2 size={12} /> Konfirmasi</Button>}
-            {appointmentStage(draft) === 'Confirmed' && <Button size="sm" onClick={() => onCheckIn(draft)}><ListChecks size={12} /> Check-in Pasien</Button>}
+            {appointmentStage(draft) === 'Pending' && <StaffActionButton action="approve" size="sm" variant="success" onClick={() => onConfirm(draft)}><CheckCircle2 size={12} /> Konfirmasi</StaffActionButton>}
+            {appointmentStage(draft) === 'Confirmed' && <StaffActionButton action="edit" size="sm" onClick={() => onCheckIn(draft)}><ListChecks size={12} /> Check-in Pasien</StaffActionButton>}
             {draft.status === 'In_Progress' && !draft.billClosed && (
               <Button size="sm" variant="outline-danger" onClick={() => onStatus(draft, 'Cancelled')}>
                 <XCircle size={12} /> Batalkan
@@ -512,7 +505,7 @@ function AppointmentDetailModal({
               </Button>
             )}
           </div>
-          <Button size="sm" onClick={() => onSave(draft)}>
+          <Button size="sm" disabled={!can('edit') || draft.billClosed || draft.status === 'Completed'} onClick={() => onSave(draft)}>
             <Pencil size={13} /> Simpan Perubahan
           </Button>
         </div>
@@ -536,7 +529,7 @@ function AppointmentDetailModal({
               🐾 {pet.petName} ({pet.petType} — {pet.petBreed})
             </h4>
             <div className="mb-3 flex flex-wrap gap-1.5">
-              <Button type="button" size="sm" variant="secondary" onClick={() => printMedicalResume(draft, idx)}><FileHeart size={12} /> Resume Medis</Button>
+              <StaffActionButton action="export" type="button" size="sm" variant="secondary" onClick={() => draft.status === 'Completed' ? void exportServicePdf(`clinic:${draft.id}:${pet.visitId ?? `VIS-${draft.id}-${idx}`}`) : printMedicalResume(draft, idx)}><FileHeart size={12} /> Resume Medis</StaffActionButton>
               <Button type="button" size="sm" variant="secondary" disabled={draft.status === 'Waiting' || draft.status === 'Cancelled'} onClick={() => onReferInpatient(draft, idx)} title={draft.status === 'Waiting' ? 'Check-in pasien terlebih dahulu' : 'Teruskan data ke Rawat Inap'}><BedDouble size={12} /> Lanjut Rawat Inap</Button>
             </div>
             <div className="mb-2 flex flex-wrap gap-1.5">
@@ -574,6 +567,10 @@ function AppointmentDetailModal({
               <Field label="Temuan Pemeriksaan Fisik" className="mt-3"><Textarea value={pet.examination?.physicalExam || ''} onChange={(event) => updatePet(idx, 'examination', { ...pet.examination, physicalExam: event.target.value })} placeholder="Mukosa, auskultasi, palpasi, kondisi kulit, dan temuan klinis lain…" /></Field>
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([['differentialDiagnosis','Diagnosis banding'], ['treatmentPlan','Rencana terapi'], ['followUpDate','Tanggal kontrol']] as const).map(([key,label]) =>
+                <Field key={key} label={label}><Input type={key === 'followUpDate' ? 'date' : 'text'} value={pet[key] ?? ''} onChange={(e) => updatePet(idx, key, e.target.value)} /></Field>)}
+            </div>
             {/* Diagnosis */}
             <div className="mt-3">
               <label className="mb-1 block text-xs font-bold text-brand-700 dark:text-brand-300">
@@ -654,7 +651,7 @@ function AppointmentDetailModal({
             </div>
             <div className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
               <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-bold tracking-wide text-slate-500 uppercase">Dokumentasi Medis</p><p className="text-[10px] text-slate-400">Foto pemeriksaan, hasil lab, radiologi, atau PDF.</p></div><label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"><FileUp size={13} /> Unggah<input type="file" accept="image/*,application/pdf" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void addDocument(idx, file); event.target.value = ''; }} /></label></div>
-              {(pet.documents?.length ?? 0) > 0 && <div className="mt-3 grid gap-2 sm:grid-cols-2">{pet.documents!.map((document) => <div key={document.id} className="flex items-center gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60"><a href={document.dataUrl} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-xs font-semibold text-brand-700 dark:text-brand-300">{document.name}</a><Select value={document.kind} onChange={(event) => updatePet(idx, 'documents', pet.documents!.map((item) => item.id === document.id ? { ...item, kind: event.target.value as typeof item.kind } : item))} className="max-w-32 text-[10px]"><option>Pemeriksaan</option><option>Laboratorium</option><option>Radiologi</option><option>Lainnya</option></Select><button type="button" onClick={() => updatePet(idx, 'documents', pet.documents!.filter((item) => item.id !== document.id))} className="text-rose-500"><Trash2 size={13} /></button></div>)}</div>}
+              {(pet.documents?.length ?? 0) > 0 && <div className="mt-3 grid gap-2 sm:grid-cols-2">{pet.documents!.map((document) => <div key={document.id} className="flex items-center gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60"><a href={document.dataUrl} download={document.name} className="min-w-0 flex-1 truncate text-xs font-semibold text-brand-700 dark:text-brand-300">{document.name}</a><Select value={document.kind} onChange={(event) => updatePet(idx, 'documents', pet.documents!.map((item) => item.id === document.id ? { ...item, kind: event.target.value as typeof item.kind } : item))} className="max-w-32 text-[10px]"><option>Pemeriksaan</option><option>Laboratorium</option><option>Radiologi</option><option>Lainnya</option></Select><button type="button" onClick={() => updatePet(idx, 'documents', pet.documents!.filter((item) => item.id !== document.id))} className="text-rose-500"><Trash2 size={13} /></button></div>)}</div>}
             </div>
           </div>
         ))}
@@ -680,59 +677,15 @@ function AppointmentDetailModal({
             </div>
           ) : (
             <>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Metode</span>
-                  <Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="text-xs">
-                    {['Cash', 'Transfer', 'QRIS', 'Debit'].map((m) => (
-                      <option key={m} value={m}>{m}</option>
-                    ))}
-                  </Select>
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Jumlah Bayar</span>
-                  <Input
-                    type="number"
-                    value={amountPaid || ''}
-                    onChange={(e) => setAmountPaid(Number(e.target.value) || 0)}
-                    className="text-xs"
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Kembalian</span>
-                  <Input value={formatRupiah(Math.max(0, amountPaid - total))} disabled className="text-xs" />
-                </label>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onPreviewInvoice(draft)}
-                  disabled={total <= 0}
-                >
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button variant="secondary" size="sm" onClick={() => onPreviewInvoice(draft)}>
                   <Printer size={13} /> Preview Invoice
                 </Button>
-                <Button
-                  variant="success"
-                  size="sm"
-                  disabled={!canClose}
-                  onClick={() =>
-                    onCloseBill(draft, {
-                      method: paymentMethod,
-                      amountPaid,
-                      changeAmount: Math.max(0, amountPaid - total),
-                      paidAt: new Date().toISOString(),
-                    })
-                  }
-                >
-                  <Wallet size={13} /> Tutup Bill & Selesaikan
-                </Button>
+                {can('finalize') && draft.status === 'In_Progress' && <Button variant="success" size="sm" onClick={() => onFinishExam(draft)}>
+                  <Wallet size={13} /> Selesaikan pemeriksaan
+                </Button>}
+                {draft.status === 'Completed' && <Badge tone="amber">Menunggu pembayaran di POS</Badge>}
               </div>
-              {!canClose && total > 0 && (
-                <p className="mt-2 text-right text-[10px] font-semibold text-rose-500">
-                  Jumlah bayar harus ≥ total tagihan.
-                </p>
-              )}
             </>
           )}
         </div>
@@ -763,9 +716,9 @@ function InvoiceModal({ appointment, onClose }: { appointment: Appointment | nul
       icon={<Printer size={18} />}
       size="sm"
       footer={
-        <Button size="sm" onClick={() => window.print()}>
+        <StaffActionButton action="export" size="sm" onClick={() => window.print()}>
           <Printer size={13} /> Cetak Invoice
-        </Button>
+        </StaffActionButton>
       }
     >
       <div id="printable-receipt-area" className="mx-auto max-w-xs text-slate-800">

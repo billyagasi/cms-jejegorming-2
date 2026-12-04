@@ -1,3 +1,12 @@
+import { downloadPdf } from '../services/documentPdf';
+import { hotelBill } from '../../data-layer/services';
+import StaffActionButton from '../../app/StaffActionButton';
+import { useRbac } from '../../app/useRbac';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getRepository, localOperations } from '../../data-layer';
+import { paymentBalance, paymentHistory, type PaymentEntry } from '../../data-layer/payments';
+import { generateId as newId } from '../../lib/format';
+import { clinicBill, groomingBill } from './serviceBill';
 import { useMemo, useState } from 'react';
 import { Search, Plus, Minus, Trash2, Printer, Wallet, Receipt } from 'lucide-react';
 import { POSGroomingTransaction, POSItem, InventoryItem } from '../../types';
@@ -9,7 +18,7 @@ import Tabs from '../../components/ui/Tabs';
 import { Field, Input, Select } from '../../components/ui/Input';
 import { SectionTitle } from '../../components/ui/Section';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
-import { useAppConfig, useReservations, usePosTransactions, useSavePosTransaction, useDeletePosTransaction, useSaveInventoryItem, useAddActivityLog, useInventory } from '../../data-layer/hooks';
+import { useAppConfig, useAppointments, useReservations, usePosTransactions, useSavePosTransaction, useDeletePosTransaction, useAddActivityLog, useInventory } from '../../data-layer/hooks';
 import { useAppStore } from '../../app/store';
 import { formatRupiah, formatDateTimeID, todayISO } from '../../lib/format';
 import { pushToast } from '../../components/ui/toastStore';
@@ -22,7 +31,7 @@ export default function POSGroomingDashboard() {
   const { data: config } = useAppConfig();
   const saveTx = useSavePosTransaction();
   const deleteTx = useDeletePosTransaction();
-  const saveInventory = useSaveInventoryItem();
+  const { data: appointments = [] } = useAppointments();
   const addActivityLog = useAddActivityLog();
   const session = useAppStore((s) => s.session);
 
@@ -35,7 +44,28 @@ export default function POSGroomingDashboard() {
   const [customerSearch, setCustomerSearch] = useState('');
 
   // --- Items ---
-  const [items, setItems] = useState<POSItem[]>([]);
+  const [manualItems, setItems] = useState<POSItem[]>([]);
+  const [sourceKey, setSourceKey] = useState('');
+  const [extras, setExtras] = useState<string[]>([]);
+  const [checkoutId, setCheckoutId] = useState(() => newId('ref'));
+  const paidSources = new Set(transactions.filter((tx) => !paymentBalance(tx).voided).flatMap((tx) => (tx.sources ?? (tx.source ? [tx.source] : [])).map((source) => `${source.kind}:${source.id}`)));
+  const serviceCharges = useQuery({ queryKey: ['service-charges'], queryFn: () => localOperations().serviceCharges() });
+  const available = [
+    ...(serviceCharges.data?.clinical ?? []),
+    ...(serviceCharges.data?.hotels ?? []).map((item) => ({ kind: 'hotel' as const, item, bill: hotelBill(item), pet: item.petName })),
+    ...(serviceCharges.data?.orders ?? []).map((item) => ({ kind: 'shop' as const, item, bill: item.items, pet: item.id })),
+    ...appointments.filter((item) => item.status === 'Completed' && !item.billClosed && clinicBill(item).length > 0).map((item) => ({
+      kind: 'clinic' as const, item, bill: clinicBill(item), pet: item.pets.map((pet) => pet.petName).join(', '),
+    })),
+    ...reservations.filter((item) => item.status === 'Completed').map((item) => ({
+      kind: 'grooming' as const, item, bill: groomingBill(item), pet: item.petName,
+    })),
+  ].filter(({ kind, item }) => !paidSources.has(`${kind}:${item.id}`));
+  const keyFor = (entry: typeof available[number]) => `${entry.kind}:${entry.item.id}`;
+  const selected = available.find((entry) => keyFor(entry) === sourceKey);
+  const companions = available.filter((entry) => selected && entry !== selected && selected.item.customerId === entry.item.customerId);
+  const charges = selected ? [selected, ...companions.filter((entry) => extras.includes(keyFor(entry)))] : [];
+  const items = selected ? charges.flatMap((entry) => entry.bill) : manualItems;
   const [catalogSearch, setCatalogSearch] = useState('');
 
   // --- Pembayaran ---
@@ -46,6 +76,18 @@ export default function POSGroomingDashboard() {
   const [receiptTx, setReceiptTx] = useState<POSGroomingTransaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<POSGroomingTransaction | null>(null);
 
+  const { can } = useRbac();
+  const [adjusting, setAdjusting] = useState<POSGroomingTransaction | null>(null);
+  const [paymentId, setPaymentId] = useState('');
+  const [kind, setKind] = useState<PaymentEntry['kind']>('payment');
+  const [nominal, setNominal] = useState('');
+  const [reason, setReason] = useState('');
+  const [method, setMethod] = useState('Cash');
+  const qc = useQueryClient();
+  const adjustment = useMutation({
+    mutationFn: ({ id, entry }: { id: string; entry: PaymentEntry }) => getRepository().recordPayment(id, entry),
+    onSuccess: async () => { await qc.invalidateQueries(); setAdjusting(null); },
+  });
   const customerMatches = useMemo(() => {
     const q = customerSearch.replace(/[^0-9]/g, '');
     if (q.length < 6) return [];
@@ -63,8 +105,9 @@ export default function POSGroomingDashboard() {
   const changeAmount = paymentMethod === 'Split Bill' ? 0 : Math.max(0, amountPaid - grandTotal);
 
   const addCatalogItem = (item: POSItem) => {
+    if (sourceKey) return;
     setItems((prev) => {
-      const existing = prev.find((i) => i.itemName === item.itemName && i.itemType === item.itemType);
+      const existing = prev.find((i) => i.itemName === item.itemName && i.itemType === item.itemType && i.itemId === item.itemId);
       if (existing) {
         return prev.map((i) =>
           i === existing ? { ...i, quantity: i.quantity + 1, subtotal: (i.quantity + 1) * i.price } : i
@@ -87,10 +130,16 @@ export default function POSGroomingDashboard() {
   };
 
   const setGroomer = (idx: number, name: string) => {
+    if (sourceKey) return;
     setItems((prev) => prev.map((i, j) => (j === idx ? { ...i, groomerName: name } : i)));
   };
 
   const handleSubmit = () => {
+    if (saveTx.isPending) return;
+    if (sourceKey && !selected) {
+      pushToast({ tone: 'error', title: 'Tagihan tidak tersedia', message: 'Pilih layanan kembali.' });
+      return;
+    }
     if (!ownerName.trim() || !ownerPhone.trim()) {
       pushToast({ tone: 'error', title: 'Data pelanggan belum lengkap', message: 'Isi nama & nomor WhatsApp pelanggan.' });
       return;
@@ -99,34 +148,20 @@ export default function POSGroomingDashboard() {
       pushToast({ tone: 'error', title: 'Belum ada item', message: 'Tambahkan minimal satu item jasa atau pembelian.' });
       return;
     }
-    if (paymentMethod !== 'Split Bill' && amountPaid < grandTotal) {
-      pushToast({ tone: 'error', title: 'Uang bayar kurang', message: `Total ${formatRupiah(grandTotal)}, bayar ${formatRupiah(amountPaid)}.` });
-      return;
-    }
     if (paymentMethod === 'Split Bill' && split.cash + split.transfer + split.qris + split.debit !== grandTotal) {
       pushToast({ tone: 'error', title: 'Split bill tidak balance', message: 'Total pecahan harus sama dengan grand total.' });
       return;
     }
 
-    // Deduksi stok untuk item belanja yang terkait inventaris
-    items.forEach((item) => {
-      if (item.itemType === 'pembelian' && item.itemId) {
-        const inv = inventoryItems.find((i) => i.id === item.itemId);
-        if (inv) {
-          saveInventory.mutate({
-            ...inv,
-            stock: Math.max(0, inv.stock - item.quantity),
-            lastUpdated: todayISO(),
-          });
-        }
-      }
-    });
-
     const tx: POSGroomingTransaction = {
-      id: `pos-${Date.now()}`,
+      id: `pos-${checkoutId}`,
+      cashier: session?.username || 'Kasir',
+      sources: selected ? charges.map((entry) => ({ kind: entry.kind, id: entry.item.id })) : undefined,
+      source: selected && { kind: selected.kind, id: selected.item.id },
+      customerId: selected?.item.customerId,
       ownerName,
       ownerPhone,
-      petName: items.map((i) => i.itemName).slice(0, 3).join(', ') || '-',
+      petName: charges.map((entry) => entry.pet).join(', ') || '-',
       items,
       totalPembelian,
       totalAlat,
@@ -134,7 +169,7 @@ export default function POSGroomingDashboard() {
       totalTransaction: grandTotal,
       paymentMethod,
       timestamp: new Date().toISOString(),
-      amountPaid,
+      amountPaid: paymentMethod === 'Split Bill' ? grandTotal : amountPaid,
       changeAmount,
       splitDetails: paymentMethod === 'Split Bill' ? split : undefined,
     };
@@ -153,9 +188,11 @@ export default function POSGroomingDashboard() {
         });
         pushToast({ tone: 'success', title: 'Transaksi Tersimpan', message: `Invoice ${formatRupiah(grandTotal)} berhasil dibuat.` });
         setItems([]);
+        setSourceKey('');
+        setCheckoutId(newId('ref'));
         setAmountPaid(0);
         setSplit({ cash: 0, transfer: 0, qris: 0, debit: 0 });
-        setReceiptTx(tx);
+        setReceiptTx({ ...tx, payments: [{ id: tx.id, kind: 'payment', amount: Math.min(tx.totalTransaction, tx.amountPaid ?? 0), actor: tx.cashier!, timestamp: tx.timestamp, reason: '', method: tx.paymentMethod }] });
       },
     });
   };
@@ -164,13 +201,33 @@ export default function POSGroomingDashboard() {
     <div className="grid gap-5 lg:grid-cols-5">
       <div className="space-y-5 lg:col-span-3">
         <Card>
-          <SectionTitle>1. Informasi Pelanggan</SectionTitle>
+          <SectionTitle>Informasi Pelanggan</SectionTitle>
+          <Field label="Tagihan layanan">
+            <Select aria-label="Tagihan layanan" value={sourceKey} onChange={(event) => {
+              const key = event.target.value;
+              const entry = available.find((option) => keyFor(option) === key);
+              setExtras([]);
+              setSourceKey(key);
+              setOwnerName(entry?.item.ownerName ?? '');
+              setOwnerPhone(entry?.item.ownerPhone ?? '');
+              setCustomerSearch('');
+              setAmountPaid(0);
+              setSplit({ cash: 0, transfer: 0, qris: 0, debit: 0 });
+            }}>
+              <option value="">Penjualan langsung</option>
+              {available.map((entry) => <option key={keyFor(entry)} value={keyFor(entry)}>
+                {({ clinic: 'Klinik', grooming: 'Grooming', hotel: 'Hotel', shop: 'Shop', inpatient: 'Rawat inap', surgery: 'Operasi', vaccine: 'Vaksinasi' })[entry.kind]} · {entry.pet} · {entry.item.ownerName} · {entry.item.date}
+              </option>)}
+            </Select>
+          </Field>
+          {companions.length > 0 && <fieldset className="my-3"><legend>Gabungkan tagihan pelanggan</legend>{companions.map((entry) =>
+            <label key={keyFor(entry)} className="block text-sm"><input type="checkbox" checked={extras.includes(keyFor(entry))} onChange={(e) => setExtras(e.target.checked ? [...extras, keyFor(entry)] : extras.filter((key) => key !== keyFor(entry)))} /> {entry.pet} · {({ clinic: 'Klinik', grooming: 'Grooming', hotel: 'Hotel', shop: 'Shop', inpatient: 'Rawat inap', surgery: 'Operasi', vaccine: 'Vaksinasi' })[entry.kind]} · {entry.item.date}</label>)}</fieldset>}
           <div className="relative mb-3">
             <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
             <Input
               className="pl-9"
               placeholder="Cari pelanggan dari riwayat reservasi (min. 6 digit no WA)…"
-              value={customerSearch}
+              disabled={!!sourceKey} value={customerSearch}
               onChange={(e) => setCustomerSearch(e.target.value)}
             />
             {customerMatches.length > 0 && (
@@ -194,17 +251,17 @@ export default function POSGroomingDashboard() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Nama Pelanggan" required>
-              <Input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="cth. Kak Joni" />
+              <Input readOnly={!!sourceKey} value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="cth. Kak Joni" />
             </Field>
             <Field label="No. WhatsApp" required>
-              <Input value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="08123…" />
+              <Input readOnly={!!sourceKey} value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="08123…" />
             </Field>
           </div>
         </Card>
 
         <Card>
           <SectionTitle>2. Rincian Item Layanan & Belanja</SectionTitle>
-          <CatalogPicker search={catalogSearch} setSearch={setCatalogSearch} onPick={addCatalogItem} inventory={inventoryItems} />
+          {!sourceKey && <CatalogPicker search={catalogSearch} setSearch={setCatalogSearch} onPick={addCatalogItem} inventory={inventoryItems} />}
           {items.length > 0 && (
             <div className="mt-3 space-y-1.5">
               {items.map((item, idx) => (
@@ -214,8 +271,8 @@ export default function POSGroomingDashboard() {
                     {item.itemName}
                     <span className="ml-1 font-normal text-slate-400">({formatRupiah(item.price)})</span>
                   </span>
-                  {item.itemType === 'jasa' && (
-                    <Select value={item.groomerName || ''} onChange={(e) => setGroomer(idx, e.target.value)} className="w-32 text-[11px]">
+                  {!sourceKey && item.itemType === 'jasa' && (
+                    <Select aria-label="Petugas layanan" value={item.groomerName || ''} onChange={(e) => setGroomer(idx, e.target.value)} className="w-32 text-[11px]">
                       <option value="">PJ: -</option>
                       {(config?.staffOptions ?? []).map((s) => (
                         <option key={s} value={s}>{s}</option>
@@ -223,16 +280,16 @@ export default function POSGroomingDashboard() {
                     </Select>
                   )}
                   <div className="flex items-center gap-1">
-                    <button onClick={() => setQty(idx, -1)} className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <button aria-label="Kurangi jumlah" disabled={!!sourceKey} onClick={() => setQty(idx, -1)} className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                       <Minus size={13} />
                     </button>
                     <span className="w-5 text-center font-mono text-xs font-bold">{item.quantity}</span>
-                    <button onClick={() => setQty(idx, 1)} className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <button aria-label="Tambah jumlah" disabled={!!sourceKey} onClick={() => setQty(idx, 1)} className="cursor-pointer rounded p-0.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
                       <Plus size={13} />
                     </button>
                   </div>
                   <span className="w-20 text-right font-mono text-xs font-bold text-slate-700 dark:text-slate-200">{formatRupiah(item.subtotal)}</span>
-                  <button onClick={() => setItems((p) => p.filter((_, j) => j !== idx))} className="cursor-pointer rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40">
+                  <button aria-label="Hapus item" disabled={!!sourceKey} onClick={() => setItems((p) => p.filter((_, j) => j !== idx))} className="cursor-pointer rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40">
                     <Trash2 size={13} />
                   </button>
                 </div>
@@ -276,8 +333,8 @@ export default function POSGroomingDashboard() {
               <span className="text-[10px] font-bold tracking-widest text-slate-400 uppercase">Grand Total</span>
               <p className="font-mono text-xl font-bold text-brand-300">{formatRupiah(grandTotal)}</p>
             </div>
-            <Button variant="success" onClick={handleSubmit}>
-              <Wallet size={15} /> Bayar & Simpan
+            <Button variant="success" disabled={saveTx.isPending || !can('finalize')} onClick={handleSubmit}>
+              <Wallet size={15} /> {paymentMethod !== 'Split Bill' && amountPaid < grandTotal ? 'Simpan tagihan sebagian' : 'Bayar & Simpan'}
             </Button>
           </div>
         </Card>
@@ -305,15 +362,19 @@ export default function POSGroomingDashboard() {
                     <span className="font-mono text-xs font-bold text-emerald-600">{formatRupiah(tx.totalTransaction)}</span>
                   </div>
                   <div className="mt-2 flex items-center justify-between">
-                    <Badge tone="brand">{tx.paymentMethod}</Badge>
+                    <div><Badge tone="brand">{paymentBalance(tx).voided ? 'Void' : paymentBalance(tx).due ? 'Belum lunas' : 'Lunas'}</Badge>
+                    <p className="text-xs">Sisa {formatRupiah(paymentBalance(tx).due)}</p>
+                    {!paymentBalance(tx).voided && (can('finalize') || can('refund')) && <Button size="sm" variant="secondary" onClick={() => {
+                      setAdjusting(tx); setPaymentId(newId('PAY')); setKind('payment'); setNominal(String(paymentBalance(tx).due)); setReason('');
+                    }}>Kelola pembayaran</Button>}</div>
                     <div className="flex gap-1">
                       <Button variant="ghost" size="sm" onClick={() => setReceiptTx(tx)}>
                         <Printer size={12} /> Struk
                       </Button>
                       <button
-                        onClick={() => setTxToDelete(tx)}
+                        disabled={!!tx.cashier || !!tx.payments || !can('delete')} onClick={() => setTxToDelete(tx)}
                         className="cursor-pointer rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                        title="Hapus invoice (stok dikembalikan)"
+                        title="Hapus invoice historis"
                       >
                         <Trash2 size={13} />
                       </button>
@@ -326,6 +387,22 @@ export default function POSGroomingDashboard() {
         </Card>
       </div>
 
+      <Modal isOpen={!!adjusting} onClose={() => setAdjusting(null)} title="Kelola pembayaran">
+        {adjusting && <form className="space-y-3" onSubmit={(event) => {
+          event.preventDefault();
+          adjustment.mutate({ id: adjusting.id, entry: { id: paymentId, kind, amount: Number(nominal), method, reason, actor: '', timestamp: new Date().toISOString() } });
+        }}>
+          <p>Sisa tagihan {formatRupiah(paymentBalance(adjusting).due)}</p>
+          <Field label="Aksi"><Select value={kind} onChange={(e) => setKind(e.target.value as PaymentEntry['kind'])}>
+            <option value="payment">Terima pembayaran</option>
+            {can('refund') && <option value="refund">Refund</option>}{can('void') && <option value="void">Batalkan invoice dan kembalikan saldo</option>}
+          </Select></Field>
+          {kind !== 'void' && <Field label="Nominal"><Input required type="number" min="1" value={nominal} onChange={(e) => setNominal(e.target.value)} /></Field>}
+          <Field label="Metode"><Select value={method} onChange={(e) => setMethod(e.target.value)}>{['Cash', 'QRIS', 'Transfer', 'Debit'].map((m) => <option key={m}>{m}</option>)}</Select></Field>
+          {kind !== 'payment' && <Field label="Alasan koreksi"><Input required value={reason} onChange={(e) => setReason(e.target.value)} /></Field>}
+          <Button disabled={adjustment.isPending || !can(kind === 'payment' ? 'finalize' : kind)} type="submit">Catat transaksi</Button>
+        </form>}
+      </Modal>
       <Modal
         isOpen={!!receiptTx}
         onClose={() => setReceiptTx(null)}
@@ -334,20 +411,26 @@ export default function POSGroomingDashboard() {
         icon={<Receipt size={18} />}
         size="sm"
         footer={
-          <Button size="sm" onClick={() => window.print()}>
-            <Printer size={13} /> Cetak Struk
-          </Button>
+          <StaffActionButton action="export" size="sm" onClick={() => {
+            if (receiptTx) void localOperations().issueInvoice(receiptTx.id).then(downloadPdf).catch((error) => pushToast({ tone: 'error', title: 'Invoice gagal diunduh', message: error.message }));
+          }}>
+            <Printer size={13} /> Unduh Invoice PDF
+          </StaffActionButton>
         }
       >
         {receiptTx && (
           <div id="printable-receipt-area" className="mx-auto max-w-xs text-slate-800">
             <div className="text-center">
               <p className="font-display text-sm font-bold">JEJE PET CARE</p>
-              <p className="text-[10px] text-slate-500">Struk Kasir Grooming</p>
+              <p className="text-[10px] text-slate-500">Struk Kasir</p>
             </div>
             <div className="my-3 border-t border-dashed border-slate-300" />
             <div className="space-y-0.5 font-mono text-[11px]">
-              <Row l="Kasir" r={receiptTx.ownerName} />
+              <Row l="Pelanggan" r={receiptTx.ownerName} />
+              <Row l="Kasir" r={receiptTx.cashier ?? 'Kasir'} />
+              <Row l="Saldo dibayar" r={formatRupiah(paymentBalance(receiptTx).net)} />
+              <Row l="Sisa" r={formatRupiah(paymentBalance(receiptTx).due)} />
+              {paymentHistory(receiptTx).map((entry) => <Row key={entry.id} l={entry.kind} r={formatRupiah(entry.amount)} />)}
               <Row l="No. WA" r={receiptTx.ownerPhone} />
               <Row l="Waktu" r={formatDateTimeID(receiptTx.timestamp)} />
             </div>

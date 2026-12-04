@@ -1,3 +1,10 @@
+import { TAB_LABELS } from '../../app/tabs';
+import type { TabId as AppTabId } from '../../app/store';
+import StaffActionButton from '../../app/StaffActionButton';
+import { actions, allowedAction } from '../../app/permissions';
+import IdentityReview from './IdentityReview';
+import { exportBackup, restoreBackup } from '../../data-layer/backup';
+import { accountTabs, useRbac } from '../../app/useRbac';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -15,7 +22,7 @@ import { SectionTitle } from '../../components/ui/Section';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { BRAND_THEMES, applyBrandTheme } from '../../lib/theme';
 import { useAppConfig, useSaveAppConfig, useWhatsAppTemplates, useSaveWhatsAppTemplates, useReservations, useImportSystemData } from '../../data-layer/hooks';
-import { resetDemoData } from '../../data-layer';
+import { localOperations, resetDemoData } from '../../data-layer';
 import { useAppStore } from '../../app/store';
 import { pushToast } from '../../components/ui/toastStore';
 import { WhatsAppTemplate, WhatsAppTemplateCategory, AppConfig, Reservation } from '../../types';
@@ -28,6 +35,8 @@ interface SetupManualDashboardProps {
 type TabId = 'backoffice' | 'whatsapp_templates' | 'reservasi';
 
 export default function SetupManualDashboard({ onEditReservation }: SetupManualDashboardProps) {
+  const { session } = useRbac();
+  const administrator = session?.role === 'Administrator';
   const { data: config } = useAppConfig();
   const saveConfig = useSaveAppConfig();
   const { data: templates = [] } = useWhatsAppTemplates();
@@ -62,10 +71,20 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
   };
 
   const handleImportJson = (file: File) => {
+    if (!administrator) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result));
+        if (parsed.format === 'jpc-frontend') {
+          if (!window.confirm('Ganti data aplikasi di browser dengan isi cadangan ini?')) return;
+          await restoreBackup(parsed);
+          setDraft(null);
+          void queryClient.invalidateQueries();
+          pushToast({ tone: 'success', title: 'Cadangan dipulihkan' });
+          return;
+        }
+        if (!Array.isArray(parsed.reservations) && !parsed.config) throw new Error('Format tidak dikenal.');
         importSystem.mutate(
           { reservations: parsed.reservations, config: parsed.config },
           {
@@ -75,14 +94,15 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
             },
           }
         );
-      } catch {
-        pushToast({ tone: 'error', title: 'Import Gagal', message: 'Berkas JSON tidak valid.' });
+      } catch (error) {
+        pushToast({ tone: 'error', title: 'Import gagal', message: error instanceof Error ? error.message : 'Berkas JSON tidak valid.' });
       }
     };
     reader.readAsText(file);
   };
 
   const handleResetDemo = () => {
+    if (!administrator) return;
     resetDemoData();
     queryClient.invalidateQueries();
     setDraft(null);
@@ -99,6 +119,7 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
 
   return (
     <div className="space-y-5">
+      <IdentityReview />
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-display flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100">
@@ -109,18 +130,37 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
         </div>
         <div className="flex items-center gap-2">
           {dirty && <Badge tone="amber">Ada perubahan belum disimpan</Badge>}
-          <Button variant="secondary" size="sm" onClick={() => setResetConfirmOpen(true)} title="Hapus semua data & regenerasi dummy">
+          {administrator && import.meta.env.VITE_DEMO_SEED !== 'false' && <Button variant="secondary" size="sm" onClick={() => {
+            try {
+              const loaded = localOperations().loadServiceDemo();
+              void queryClient.invalidateQueries();
+              pushToast({ tone: 'success', title: loaded ? 'Contoh E–G dimuat' : 'Contoh E–G sudah tersedia' });
+            } catch (error) {
+              pushToast({ tone: 'error', title: 'Data demo gagal dimuat', message: error instanceof Error ? error.message : undefined });
+            }
+          }}>Muat contoh E–G</Button>}
+          <Button variant="secondary" size="sm" disabled={!administrator} onClick={() => setResetConfirmOpen(true)} title="Hapus semua data & regenerasi dummy">
             <RotateCcw size={13} /> Reset Demo Data
           </Button>
+          <StaffActionButton action="export" disabled={!administrator} variant="secondary" size="sm" onClick={async () => {
+            try {
+              const url = URL.createObjectURL(new Blob([JSON.stringify(await exportBackup(config))], { type: 'application/json' }));
+              const anchor = document.createElement('a');
+              anchor.href = url; anchor.download = 'cadangan-jeje-pet-care.json'; anchor.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (error) {
+              pushToast({ tone: 'error', title: 'Ekspor gagal', message: error instanceof Error ? error.message : undefined });
+            }
+          }}>Ekspor cadangan</StaffActionButton>
           <label className="cursor-pointer">
-            <input type="file" accept=".json" className="hidden" onChange={(e) => e.target.files?.[0] && handleImportJson(e.target.files[0])} />
+            <input type="file" accept=".json" disabled={!administrator} className="hidden" onChange={(e) => e.target.files?.[0] && handleImportJson(e.target.files[0])} />
             <span className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
               <Upload size={13} /> Import JSON
             </span>
           </label>
-          <Button size="sm" onClick={handleSaveAll} disabled={!dirty || saveConfig.isPending}>
+          <StaffActionButton action="edit" size="sm" onClick={handleSaveAll} disabled={!dirty || saveConfig.isPending}>
             <Save size={13} /> Simpan Semua
-          </Button>
+          </StaffActionButton>
         </div>
       </Card>
 
@@ -160,7 +200,7 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
           </SectionCard>
 
           {/* Keamanan */}
-          <SectionCard icon={<ShieldCheck size={14} />} title="Keamanan & Akses">
+          {administrator && <SectionCard icon={<ShieldCheck size={14} />} title="Keamanan & Akses">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Password Admin">
                 <Input value={draft.adminPassword} onChange={(e) => update({ adminPassword: e.target.value })} />
@@ -181,9 +221,16 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
                     <Input value={acc.username} onChange={(e) => update({ roleAccounts: draft.roleAccounts.map((a, j) => (j === i ? { ...a, username: e.target.value } : a)) })} className="text-xs" placeholder="Username" />
                     <Input value={acc.password} onChange={(e) => update({ roleAccounts: draft.roleAccounts.map((a, j) => (j === i ? { ...a, password: e.target.value } : a)) })} className="text-xs" placeholder="Password" />
                   </div>
+                  <fieldset className="my-2 flex flex-wrap gap-2"><legend>Izin tindakan</legend>
+                    {actions.filter((action) => !['refund','void'].includes(action)).map((action) => <label key={action} className="text-xs">
+                      <input type="checkbox" checked={allowedAction(acc, action, false)} onChange={(e) => {
+                        const existing = actions.filter((a) => allowedAction(acc, a, false));
+                        update({ roleAccounts: draft.roleAccounts.map((a,j) => j === i ? { ...a, actions: e.target.checked ? [...existing, action] : existing.filter((v) => v !== action) } : a) });
+                      }} /> {action}</label>)}
+                  </fieldset>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {['portal', 'tracker', 'queue', 'queueDisplay', 'inpatients', 'surgeries', 'vaccinations', 'steps', 'scheduler', 'reminder', 'profile', 'logs', 'setup', 'laporan', 'inventaris', 'activityLogs', 'pos'].map((t) => {
-                      const allowed = acc.allowedTabs?.includes(t) ?? true;
+                    {(Object.keys(TAB_LABELS) as AppTabId[]).map((t) => {
+                      const allowed = accountTabs(acc).includes(t);
                       return (
                         <button
                           key={t}
@@ -191,7 +238,7 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
                             update({
                               roleAccounts: draft.roleAccounts.map((a, j) => {
                                 if (j !== i) return a;
-                                const cur = a.allowedTabs ?? ['portal', 'queue', 'queueDisplay', 'scheduler', 'pos', 'inventaris', 'steps', 'setup', 'logs', 'activityLogs', 'inpatients'];
+                                const cur = accountTabs(a);
                                 return { ...a, allowedTabs: allowed ? cur.filter((x) => x !== t) : [...cur, t] };
                               }),
                             })
@@ -200,7 +247,7 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
                             allowed ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400' : 'border-slate-200 text-slate-400 dark:border-slate-700'
                           }`}
                         >
-                          {t}
+                          {TAB_LABELS[t]}
                         </button>
                       );
                     })}
@@ -211,7 +258,7 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
                 <Plus size={13} /> Tambah Akun Staf
               </Button>
             </div>
-          </SectionCard>
+          </SectionCard>}
 
           {/* Paket */}
           <SectionCard icon={<Sparkles size={14} />} title="Paket Grooming">
@@ -376,6 +423,24 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
           {/* Appointment Klinik */}
           <SectionCard icon={<Stethoscope size={14} />} title="Appointment Klinik — Master">
             <StringListEditor label="Dokter Hewan" items={draft.doctors} onChange={(items) => update({ doctors: items })} placeholder="cth. drh. Ratna Wijaya" />
+            <details className="mt-3"><summary>Tarif POS klinis</summary>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {([['inpatient', 'Rawat inap per malam'], ['surgery', 'Biaya dasar operasi'], ['vaccination', 'Vaksinasi per pemberian']] as const).map(([key, label]) =>
+                  <label className="grid gap-1 text-sm" key={key}>{label}<Input type="number" min={0} step={1} value={draft.clinicalRates?.[key] ?? ''} onChange={(event) => {
+                    const rates = { ...draft.clinicalRates };
+                    if (event.target.value === '') delete rates[key];
+                    else rates[key] = Number(event.target.value);
+                    update({ clinicalRates: rates });
+                  }} /></label>
+                )}
+              </div>
+              <p className="mt-2 text-xs">Isi tarif untuk menampilkan layanan selesai di POS. Rincian rawat inap dan operasi memakai harga pemakaian yang tercatat.</p>
+            </details>
+            <details className="mt-3"><summary>Hari praktik dokter</summary>{draft.doctors.map((doctor) => {
+              const days = draft.appointmentSettings.doctorDays?.[doctor] ?? [0,1,2,3,4,5,6];
+              return <fieldset key={doctor} className="my-2"><legend>{doctor}</legend><div className="flex flex-wrap gap-2">{['Min','Sen','Sel','Rab','Kam','Jum','Sab'].map((day,index) =>
+                <label key={day}><input type="checkbox" checked={days.includes(index)} onChange={(e) => update({ appointmentSettings: { ...draft.appointmentSettings, doctorDays: { ...draft.appointmentSettings.doctorDays, [doctor]: e.target.checked ? [...days,index] : days.filter((d) => d !== index) } } })} /> {day}</label>)}</div></fieldset>;
+            })}</details>
             <div className="mt-4">
               <p className="mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">Layanan Khusus Registrasi</p>
               <ItemListEditor

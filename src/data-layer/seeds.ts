@@ -224,7 +224,7 @@ export const INITIAL_NOTIFICATIONS: NotificationLog[] = [
     message: '[WA] Halo Kak Joni! Reservasi grooming untuk Milo (Kucing Persia Peaknose) di Jeje Pet Care Grooming telah dikonfirmasi pada 11 Jun 2026 pk 11:00-13:00. Estimasi biaya: Rp 150.000. Hubungi kami jika ingin ganti jadwal. Terima kasih!',
     timestamp: '2026-06-10T15:31:00Z',
     channel: 'WhatsApp',
-    status: 'Delivered',
+    status: 'Simulated',
   },
   {
     id: 'notif-2',
@@ -237,7 +237,7 @@ export const INITIAL_NOTIFICATIONS: NotificationLog[] = [
     message: '[WA] UPDATE GROOMING MILO: Tahap "1. Pemeriksaan (Sikat & Kesehatan)" TELAH SELESAI dikerjakan oleh Staf. Milo siap masuk ke tahap pemandian. Stay tuned!',
     timestamp: '2026-06-11T11:15:00Z',
     channel: 'WhatsApp',
-    status: 'Delivered',
+    status: 'Simulated',
   },
   {
     id: 'notif-3',
@@ -250,7 +250,7 @@ export const INITIAL_NOTIFICATIONS: NotificationLog[] = [
     message: '[WA] UPDATE GROOMING MILO: Tahap "2. Pemandian (Shampoo + Treatment)" TELAH SELESAI dikerjakan oleh Staf dengan shampoo premium. Milo sangat ganteng dan wangi!',
     timestamp: '2026-06-11T11:45:00Z',
     channel: 'WhatsApp',
-    status: 'Delivered',
+    status: 'Simulated',
   },
   {
     id: 'notif-4',
@@ -262,7 +262,7 @@ export const INITIAL_NOTIFICATIONS: NotificationLog[] = [
     message: '[WA] YEAY! Grooming Kiko telah rampung 100%! Resume Hasil Grooming telah diterbitkan (Kiko terdeteksi jamur ringan di leher belakang, telah diobati sulfur shampoo). Silakan ambil Kiko di tempat grooming kesayangan Anda. Terima kasih atas kepercayaan Anda!',
     timestamp: '2026-06-10T10:40:00Z',
     channel: 'WhatsApp',
-    status: 'Delivered',
+    status: 'Simulated',
   },
 ];
 
@@ -289,7 +289,8 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   ownerAccessCode: 'hallojeje123',
   roleAccounts: [
     { role: 'Administrator', username: 'admin', password: 'admin123' },
-    { role: 'Senior Groomer', username: 'senior', password: 'senior123' },
+    { role: 'Senior Groomer', username: 'senior', password: 'senior123',
+      allowedTabs: ['home', 'portal', 'appointment', 'tracker', 'queue', 'queueDisplay', 'scheduler', 'steps', 'reminder', 'workforce'] },
     { role: 'Junior Groomer', username: 'junior', password: 'junior123' },
     { role: 'Bathing Specialist', username: 'bathing', password: 'bathing123' },
     { role: 'Stylist', username: 'stylist', password: 'stylist123' },

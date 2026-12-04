@@ -3,6 +3,8 @@ import { KeyRound, LogIn } from 'lucide-react';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
 import { Field, Input } from '../components/ui/Input';
+import { accountTabs } from './useRbac';
+import { TAB_GROUPS } from './tabs';
 import { useAppStore } from './store';
 import { useAppConfig } from '../data-layer/hooks';
 import { pushToast } from '../components/ui/toastStore';
@@ -33,9 +35,12 @@ export default function StaffLoginModal({ isOpen, onClose }: StaffLoginModalProp
 
     const acc = config?.roleAccounts.find((a) => a.password === password);
     if (acc) {
+      const allowed = accountTabs(acc);
+      const target = allowed.includes('queue') ? 'queue' : TAB_GROUPS.flatMap((group) => group.tabs).find((tab) => allowed.includes(tab.id))?.id;
+      if (!target) { setError('Akun belum diberi akses ke modul. Hubungi administrator.'); return; }
       loginStaff({ username: acc.username, role: acc.role });
       setPassword('');
-      useAppStore.getState().setTab('queue');
+      useAppStore.getState().setTab(target);
       onClose();
       pushToast({ tone: 'success', title: `Selamat datang, ${acc.username}`, message: `Sesi ${acc.role} dimulai.` });
       return;
