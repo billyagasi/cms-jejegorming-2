@@ -73,6 +73,8 @@ export function serviceRecords(data: {
       petIds: item.petId ? [item.petId] : [], customerId: item.customerId, date: item.admissionDate, status: item.status,
       rows: [['Hewan', item.petName], ['Pemilik', item.ownerName], ['Diagnosis', item.diagnosis], ['Dokter', item.doctorName],
         ['Rencana', item.admissionPlan ?? '—'], ['Pulang', item.dischargeDate ?? '—'], ['Persetujuan', item.dischargeApproval?.actor ?? '—'],
+        ...item.dailyNotes.map((note): [string, string] => [`${note.date} · ${note.time} · ${note.checkedBy}`,
+          [note.condition, note.treatment].filter(Boolean).join(' · ')]),
       ],
     })),
     ...data.operations.map((item): ServiceRecord => ({

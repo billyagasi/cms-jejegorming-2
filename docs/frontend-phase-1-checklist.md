@@ -118,6 +118,8 @@ Aturan bisnis yang masih terbuka meliputi tarif rawat inap, tindakan operasi dan
 
 ## Data demo
 
-- Jalankan aplikasi dengan build demo aktif. Browser baru memuat contoh otomatis. Pada browser yang sudah menyimpan data, Administrator dapat memilih **Database Master → Muat contoh E–G**. Contoh yang sudah ada dipertahankan.
+- Jalankan aplikasi dengan build demo aktif. Browser baru memuat contoh otomatis. Pada browser yang sudah menyimpan data, Administrator dapat memilih **Database Master → Muat data demo**. Contoh yang sudah ada dipertahankan.
 - Akun pelanggan contoh memakai `nara@example.test`. Gunakan kode verifikasi yang ditampilkan aplikasi. Profil berisi Mochi dan Piko, booking Hotel, pesanan Shop, invoice PDF, dan riwayat poin.
 - Login staf demo dengan `admin123` untuk melihat PO yang diterima sebagian, stock ledger, dan persetujuan cuti. Gunakan `senior123` untuk membuka tugas, shift, dan slip akun Senior Groomer.
+
+Paket demo lanjutan dan hasil pengujiannya dilacak di [checklist demo](frontend-demo-checklist.md).

@@ -29,11 +29,17 @@ export async function downloadPdf(document: IssuedDocument) {
     y += 2;
   }
   for (const photo of document.photos ?? []) {
-    const props = pdf.getImageProperties(photo);
+    let source: string | Uint8Array = photo;
+    if (photo === '/demo/images.jpg') {
+      const response = await fetch(photo);
+      if (!response.ok) throw new Error('Foto contoh gagal dimuat.');
+      source = new Uint8Array(await response.arrayBuffer());
+    }
+    const props = pdf.getImageProperties(source);
     const scale = Math.min(width / props.width, 90 / props.height);
     const imageHeight = props.height * scale;
     if (y + imageHeight > height - margin) { pdf.addPage(); y = margin; }
-    pdf.addImage(photo, margin, y, props.width * scale, imageHeight);
+    pdf.addImage(source, margin, y, props.width * scale, imageHeight);
     y += imageHeight + 5;
   }
   pdf.save(`${document.number}-v${document.version}.pdf`);

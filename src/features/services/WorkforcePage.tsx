@@ -1,3 +1,4 @@
+import ShiftExchangePanel from './ShiftExchangePanel';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRbac } from '../../app/useRbac';
@@ -24,7 +25,7 @@ export default function WorkforcePage() {
   const { session, can } = useRbac();
   const query = useQuery({ queryKey: ['workforce', session?.username], queryFn: () => localOperations().workforceData() });
   const mutation = useServiceMutation();
-  const [tab, setTab] = useState<'serving' | 'leave' | 'payroll' | 'points'>('serving');
+  const [tab, setTab] = useState<'serving' | 'exchanges' | 'leave' | 'payroll' | 'points'>('serving');
   if (query.isPending) return <p role="status">Memuat jadwal dan data staf…</p>;
   if (query.error) return <p role="alert">{query.error.message}</p>;
   const data = query.data!;
@@ -33,7 +34,7 @@ export default function WorkforcePage() {
     <h2 className="font-display text-2xl font-bold">Staf & Membership</h2>
     {mutation.error && <p role="alert" className="text-rose-700 dark:text-rose-300">{mutation.error.message}</p>}
     <div className="flex flex-wrap gap-2">
-      {([['serving','Tugas dan shift'],['leave','Cuti'],['payroll','Komisi dan payroll'],['points','Membership']] as const).filter(([key]) => key !== 'points' || data.manager)
+      {([['serving','Tugas dan shift'],['exchanges','Tukar shift'],['leave','Cuti'],['payroll','Komisi dan payroll'],['points','Membership']] as const).filter(([key]) => key !== 'points' || data.manager)
         .map(([key,label]) => <Button key={key} size="sm" aria-pressed={tab === key} variant={tab === key ? 'primary' : 'secondary'} onClick={() => setTab(key)}>{label}</Button>)}
     </div>
     {tab === 'serving' && <div className="grid gap-4 lg:grid-cols-2">
@@ -66,6 +67,7 @@ export default function WorkforcePage() {
         </div>)}
       </Card>
     </div>}
+    {tab === 'exchanges' && <ShiftExchangePanel data={data} save={save} pending={mutation.isPending} canCreate={can('create')} canEdit={can('edit')} canApprove={can('approve')} />}
     {tab === 'leave' && <div className="grid gap-4 lg:grid-cols-2">
       <Card className="space-y-3"><h3 className="font-bold">Ajukan cuti</h3><ServiceForm label="Ajukan cuti" disabled={!can('create') || mutation.isPending}
         onSubmit={(form) => save(() => localOperations().requestLeave(generateId('CUTI'), field(form, 'from'), field(form, 'to'), field(form, 'reason')))}>

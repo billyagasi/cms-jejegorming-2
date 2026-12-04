@@ -12,6 +12,7 @@ export type TabId =
   | 'portal'
   | 'appointment'
   | 'tracker'
+  | 'vet'
   | 'appointments'
   | 'surgeries'
   | 'vaccinations'

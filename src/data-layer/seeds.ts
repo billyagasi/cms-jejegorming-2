@@ -291,10 +291,15 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
     { role: 'Administrator', username: 'admin', password: 'admin123' },
     { role: 'Senior Groomer', username: 'senior', password: 'senior123',
       allowedTabs: ['home', 'portal', 'appointment', 'tracker', 'queue', 'queueDisplay', 'scheduler', 'steps', 'reminder', 'workforce'] },
+    ...(import.meta.env.VITE_DEMO_SEED !== 'false' ? [{
+      role: 'Dokter Hewan', username: 'dokter-demo', password: 'dokterdemo123',
+      allowedTabs: ['vet', 'appointments', 'inpatients', 'surgeries', 'vaccinations', 'reminder', 'profile', 'workforce'],
+    }] : []),
     { role: 'Junior Groomer', username: 'junior', password: 'junior123' },
     { role: 'Bathing Specialist', username: 'bathing', password: 'bathing123' },
     { role: 'Stylist', username: 'stylist', password: 'stylist123' },
   ],
+  ...(import.meta.env.VITE_DEMO_SEED !== 'false' ? { clinicalRates: { inpatient: 150000, surgery: 350000, vaccination: 90000 } } : {}),
   doctors: ['drh. Ratna Wijaya', 'drh. Bimo Prasetyo', 'drh. Salsabila Putri', 'drh. Andi Kurnia'],
   appointmentReasons: ['Vaksinasi', 'Check-up', 'Kontrol', 'Operasi/Surgery', 'Lainnya'],
   appointmentComplaints: [

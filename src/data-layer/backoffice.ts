@@ -83,3 +83,17 @@ export interface PointEntry {
   source?: string;
   reversalOf?: string;
 }
+
+export interface ShiftExchange {
+  id: string;
+  offeredId: string;
+  requestedId: string;
+  from: string;
+  to: string;
+  status: 'Menunggu rekan' | 'Menunggu supervisor' | 'Disetujui' | 'Ditolak';
+  reviewer?: string;
+}
+
+export function demoSilverPoints(net: number) {
+  return 2 * Math.floor(net / 25000);
+}

@@ -28,25 +28,30 @@ export default function HotelPage() {
   const [departure, setDeparture] = useState('');
   const data = query.data;
   const rooms = data?.rooms ?? [];
+  const hasSchedule = nights(date, departure) > 0;
   const openRooms = rooms.filter((room) => !data?.unavailable.some((stay) => room.id === stay.roomId && date < stay.departure && departure > stay.date));
+  const dates = <div className="grid gap-3 sm:grid-cols-2">
+    <label className="grid gap-1">Tanggal masuk<Input required type="date" min={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+    <label className="grid gap-1">Tanggal keluar<Input required type="date" min={date} value={departure} onChange={(e) => setDeparture(e.target.value)} /></label>
+  </div>;
   return <div className="space-y-4">
     <h2 className="font-display text-2xl font-bold">Hotel Hewan</h2>
+    {!staff && <p className="text-sm text-slate-600 dark:text-slate-300">Lihat tarif per malam dan cek kandang untuk tanggal penitipan Anda.</p>}
     {(query.error || mutation.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{(mutation.error ?? query.error)?.message}</p>}
     {query.isPending && <p role="status">Memuat kamar dan booking…</p>}
     <div className="grid gap-4 lg:grid-cols-2">
       {staff ? <Card className="space-y-3"><h3 className="font-bold">Kandang dan tarif</h3>
         {[...rooms, null].map((room) => <RoomEditor key={room?.id ?? newRoomKey} room={room} disabled={!can('edit') || mutation.isPending} save={(value) => mutation.mutate(() => localOperations().saveHotelRoom(value), { onSuccess: () => { if (!room) setNewRoomKey((key) => key + 1); } })} />)}
       </Card> : <Card className="space-y-3"><h3 className="font-bold">Booking penitipan</h3>
-        {!customer?.pets.length ? <><p>Masuk dan daftarkan hewan sebelum memilih kamar.</p><Button onClick={() => setTab('home')}>Buka profil pelanggan</Button></> :
+        {!customer?.pets.length ? <>{dates}
+          <p className="text-sm">{customer ? 'Tambahkan profil hewan untuk membuat booking.' : 'Masuk untuk memilih hewan dan membuat booking.'}</p>
+          <Button onClick={() => setTab('home')}>Buka profil pelanggan</Button></> :
           <ServiceForm label="Pesan kandang" disabled={mutation.isPending || !openRooms.length || nights(date, departure) < 1} onSubmit={(form) => {
             mutation.mutate(async () => localOperations().bookHotel({ id, petId: field(form, 'pet'), roomId: field(form, 'room'), date, departure,
               emergency: field(form, 'emergency'), care: field(form, 'care'), consent: form.has('consent'), vaccineProof: await attachment(form, 'vaccine', ['image/jpeg','image/png','image/webp','application/pdf']) }), { onSuccess: () => setId(generateId('HOT')) });
           }}>
             <label className="grid gap-1">Hewan<Select required name="pet" value={bookingPet} onChange={(e) => setBookingPet(e.target.value)}><option value="" disabled>Pilih hewan</option>{customer.pets.map((pet) => <option key={pet.id} value={pet.id}>{pet.name} · {pet.species}</option>)}</Select></label>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1">Tanggal masuk<Input required type="date" min={todayISO()} value={date} onChange={(e) => setDate(e.target.value)} /></label>
-              <label className="grid gap-1">Tanggal keluar<Input required type="date" min={date} value={departure} onChange={(e) => setDeparture(e.target.value)} /></label>
-            </div>
+            {dates}
             <label className="grid gap-1">Kandang tersedia<Select name="room" required defaultValue=""><option value="" disabled>Pilih kandang</option>{openRooms.map((room) => <option key={room.id} value={room.id}>{room.name} · {formatRupiah((species ? room.rateBySpecies?.[species] : undefined) ?? room.rate)}/malam</option>)}</Select></label>
             {!openRooms.length && <p className="text-sm">Tidak ada kandang tersedia pada tanggal ini.</p>}
             <FormField label="Kontak darurat" name="emergency" value={customer.emergency || customer.phone} />
@@ -56,16 +61,22 @@ export default function HotelPage() {
           </ServiceForm>}
       </Card>}
       <Card><h3 className="mb-2 font-bold">Kalender kandang</h3>
-        <ul className="divide-y dark:divide-slate-700">{rooms.map((room) => <li key={room.id} className="py-2"><p className="font-medium">{room.name}</p>
-          {data?.unavailable.filter((stay) => stay.roomId === room.id && stay.departure >= todayISO()).map((stay) => <p key={stay.date} className="text-sm">{stay.date} hingga {stay.departure}</p>)}
+        <ul className="divide-y dark:divide-slate-700">{rooms.map((room) => <li key={room.id} className="space-y-1 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium">{room.name}</p>
+            {hasSchedule && !staff && (openRooms.includes(room) ? <Badge tone="emerald">Tersedia</Badge> : <Badge tone="amber">Terisi</Badge>)}
+          </div>
+          <p className="text-sm">{formatRupiah((species ? room.rateBySpecies?.[species] : undefined) ?? room.rate)}/malam</p>
+          {data?.unavailable.filter((stay) => stay.roomId === room.id && stay.departure > todayISO()).map((stay) =>
+            <p key={stay.date + stay.departure} className="text-sm text-slate-600 dark:text-slate-300">Terisi {stay.date} hingga {stay.departure}</p>)}
         </li>)}</ul>
         {!rooms.length && !query.isPending && <p>Belum ada kandang.</p>}
       </Card>
     </div>
-    <h3 className="font-bold">Booking penitipan</h3>
+    {(staff || customer) && <><h3 className="font-bold">{staff ? 'Booking penitipan' : 'Booking saya'}</h3>
     {data && !data.stays.length && <p className="text-sm">Belum ada booking.</p>}
     <div className="grid gap-4 lg:grid-cols-2">{data?.stays.map((stay) => <StayCard key={stay.id} stay={stay} staff={staff} edit={can('edit')} approve={can('approve')} pending={mutation.isPending}
-      save={(action) => mutation.mutate(action)} />)}</div>
+      save={(action) => mutation.mutate(action)} />)}</div></>}
   </div>;
 }
 

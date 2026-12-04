@@ -1,3 +1,4 @@
+import { groomingStagesComplete } from '../../data-layer/serviceFinalization';
 import { useCallback } from 'react';
 import { Reservation, GroomingStep, ResumeGrooming, SelectedAddOn, ReservationMaterial } from '../../types';
 import { useReservations, useSaveReservation, useDeleteReservation, useAddActivityLog } from '../../data-layer/hooks';
@@ -98,10 +99,10 @@ export function useReservationActions() {
       );
 
       let overall: Reservation['status'] = target.status;
-      const allDone = nextSteps.length > 0 && nextSteps.every((s) => s.status === 'completed');
+      const allDone = groomingStagesComplete(nextSteps);
       const anyOngoing = nextSteps.some((s) => s.status === 'ongoing');
       if (allDone) overall = 'Completed';
-      else if (anyOngoing || nextSteps.some((s) => s.status === 'completed')) overall = 'In_Progress';
+      else overall = anyOngoing || nextSteps.some((s) => s.status === 'completed') ? 'In_Progress' : 'Waiting';
 
       saveReservation.mutate(
         { ...target, status: overall, steps: nextSteps },

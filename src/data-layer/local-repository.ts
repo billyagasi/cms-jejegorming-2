@@ -1,10 +1,11 @@
+import { groomingStagesComplete, surgeryTransitionError } from './serviceFinalization';
 import { clinicalCharges } from './clinicalCharges';
-import { purchaseReceipts } from './backoffice';
-import type { Supplier, PurchaseOrder, StaffTask, StaffShift, StaffLeave, Payroll, Member, PointEntry } from './backoffice';
+import { purchaseReceipts, demoSilverPoints } from './backoffice';
+import type { Supplier, PurchaseOrder, StaffTask, StaffShift, ShiftExchange, StaffLeave, Payroll, Member, PointEntry } from './backoffice';
 import { serviceRecords, type IssuedDocument, type ServiceRecord } from './documents';
-import { currentCustomer, customerKey, customers } from './customers';
+import { currentCustomer, customerByContact, customerKey, customers, newPet, saveCustomer } from './customers';
 import { hotelBill, nights, reservedQuantity, roomAvailable, type HotelRoom, type HotelStay, type HotelReport, type ShopOrder } from './services';
-import { generateId, todayISO } from '../lib/format';
+import { generateId, todayISO, toWAPhone } from '../lib/format';
 import { mapAttachments } from './attachments';
 import { isDischargeRole, allowedAction, type StaffAction } from '../app/permissions';
 import { checkBooking } from './booking';
@@ -19,6 +20,7 @@ import {
   AppConfig,
   WhatsAppTemplate,
   Appointment,
+  PetType,
   Inpatient,
   Surgery,
   VaccinationRecord,
@@ -29,7 +31,7 @@ import { loadFromStorage as readStorage, saveToStorage as writeStorage } from '.
 import { DEFAULT_APP_CONFIG, DEFAULT_WA_TEMPLATES } from './seeds';
 import { applyStockDelta, stockDelta, type StockMovement, type StockUsage } from './stock';
 import { clinicBill, groomingBill } from '../features/pos/serviceBill';
-import { buildDemoServices, demoCustomer } from './demoServices';
+import { buildDemoServices, buildDemoStorefront, demoCustomer } from './demoServices';
 import { seedDemoDataToStorage } from './demoSeed';
 
 /**
@@ -58,6 +60,7 @@ const KEYS = {
   purchases: 'purchaseOrders',
   tasks: 'staffTasks',
   shifts: 'staffShifts',
+  exchanges: 'shiftExchanges',
   leaves: 'staffLeaves',
   payroll: 'payroll',
   members: 'members',
@@ -72,7 +75,7 @@ const KEYS = {
 const OPERATIONS_KEY = 'jpc_operations_v1';
 const OPERATION_KEYS = new Set<string>([
   KEYS.reservations, KEYS.appointments, KEYS.inpatients, KEYS.surgeries,
-  'stockMovements', KEYS.suppliers, KEYS.purchases, KEYS.tasks, KEYS.shifts, KEYS.leaves, KEYS.payroll, KEYS.members, KEYS.points,
+  'stockMovements', KEYS.suppliers, KEYS.purchases, KEYS.tasks, KEYS.shifts, KEYS.exchanges, KEYS.leaves, KEYS.payroll, KEYS.members, KEYS.points,
   KEYS.documents, KEYS.hotelRooms, KEYS.hotelStays, KEYS.shopOrders,
   KEYS.vaccinations, KEYS.inventory, KEYS.posTransactions, KEYS.clinicalFollowUps,
 ]);
@@ -159,15 +162,15 @@ export class LocalRepository implements AppRepository {
   }
 
   async hotelData(staff = false) {
-    this.ensureSeeded();
     if (staff) this.staffFor('hotel', 'view');
+    this.ensureDemoStorefront();
     const stays = loadFromStorage<HotelStay[]>(KEYS.hotelStays, []);
     const rooms = loadFromStorage<HotelRoom[]>(KEYS.hotelRooms, []);
     const customer = currentCustomer();
     return {
       rooms: rooms.filter((room) => staff || room.active),
       unavailable: stays.filter((stay) => stay.status !== 'Cancelled').map(({ room, date, departure }) => ({ roomId: room.id, date, departure })),
-      stays: await mapAttachments(stays.filter((stay) => staff || stay.customerId === customer?.id), 'load'),
+      stays: await mapAttachments(stays.filter((stay) => staff || (!!customer && stay.customerId === customer.id)), 'load'),
     };
   }
 
@@ -249,12 +252,12 @@ export class LocalRepository implements AppRepository {
 
   async shopData(staff = false) {
     if (staff) this.staffFor('shop', 'view');
-    this.ensureSeeded();
+    this.ensureDemoStorefront();
     const orders = loadFromStorage<ShopOrder[]>(KEYS.shopOrders, []);
     const customer = currentCustomer();
     const products = loadFromStorage<InventoryItem[]>(KEYS.inventory, []).filter((item) => item.shop && item.sellingPrice !== undefined)
       .map(({ id, name, category, unit, sellingPrice, shop, stock }) => ({ id, name, category, unit, price: sellingPrice!, ...shop, available: stock - reservedQuantity(orders, id) }));
-    return { products: await mapAttachments(products, 'load'), orders: orders.filter((item) => staff || item.customerId === customer?.id) };
+    return { products: await mapAttachments(products, 'load'), orders: orders.filter((item) => staff || (!!customer && item.customerId === customer.id)) };
   }
 
   async publishProduct(id: string, details?: InventoryItem['shop']) {
@@ -340,6 +343,38 @@ export class LocalRepository implements AppRepository {
       hotel: loadFromStorage<HotelStay[]>(KEYS.hotelStays, []),
       invoices: loadFromStorage<POSGroomingTransaction[]>(KEYS.posTransactions, []),
     });
+  }
+
+  registerWalkInCustomer(input: { customerId?: string; owner: string; phone: string; email: string; name: string; species: PetType; breed: string }) {
+    this.staffFor('appointments', 'create');
+    const existing = customers().find(customer => customer.id === input.customerId);
+    if (input.customerId && !existing) throw new Error('Akun tidak ditemukan.');
+    if (!input.name.trim()) throw new Error('Isi nama hewan.');
+    if (!existing && (!input.owner.trim() || toWAPhone(input.phone).length < 10 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email))) {
+      throw new Error('Isi nama pemilik, WhatsApp, dan email yang valid.');
+    }
+    if (!existing && (customerByContact(input.phone) || customerByContact(input.email))) {
+      throw new Error('Kontak sudah terdaftar. Cari dan pilih akun yang ada.');
+    }
+    const customer = existing ?? { id: generateId('CUS'), name: input.owner.trim(), phone: input.phone.trim(),
+      email: input.email.trim(), address: '', emergency: '', pets: [] };
+    const pet = { ...newPet(), name: input.name.trim(), species: input.species, breed: input.breed.trim() };
+    const updated = { ...customer, pets: [...customer.pets, pet] };
+    saveCustomer(updated);
+    return { customer: updated, pet };
+  }
+
+  async customerVaccineRecords(petId: string) {
+    this.ensureSeeded();
+    const customer = currentCustomer();
+    if (!customer?.pets.some(pet => pet.id === petId)) return [];
+    const clinic = this.appointmentRecords();
+    const records = loadFromStorage<VaccinationRecord[]>(KEYS.vaccinations, []).filter(record => {
+      const patient = clinicalIdentity(record.patient, record.id, clinic);
+      return patient.customerId === customer.id && patient.petId === petId && record.status !== 'Dibatalkan';
+    });
+    return mapAttachments(records.map(({ id, vaccineName, givenDate, nextDueDate, batchNumber, proof }) =>
+      ({ id, vaccineName, givenDate, nextDueDate, batchNumber, proof })), 'load');
   }
 
   async activeCustomerServices() {
@@ -521,8 +556,11 @@ export class LocalRepository implements AppRepository {
     const manager = ['administrator', 'supervisor', 'hr', 'hr / supervisor'].includes(staff.role.trim().toLowerCase());
     const config = await this.getAppConfig();
     const visible = (item: { assignee: string }) => manager || item.assignee === staff.username;
+    const shifts = loadFromStorage<StaffShift[]>(KEYS.shifts, []);
     return {
       manager, staff: staff.username,
+      exchangeOptions: shifts.filter(shift => shift.date >= todayISO() && !shift.cancelledAt && !shift.clockIn),
+      exchanges: loadFromStorage<ShiftExchange[]>(KEYS.exchanges, []).filter(row => manager || row.from === staff.username || row.to === staff.username),
       people: manager ? [...new Set(config.roleAccounts.map((item) => item.username))] : [staff.username],
       tasks: loadFromStorage<StaffTask[]>(KEYS.tasks, []).filter(visible),
       shifts: loadFromStorage<StaffShift[]>(KEYS.shifts, []).filter(visible),
@@ -584,6 +622,64 @@ export class LocalRepository implements AppRepository {
     saveToStorage(KEYS.shifts, shifts);
   }
 
+  requestShiftExchange(id: string, offeredId: string, requestedId: string) {
+    const staff = this.staffFor('workforce', 'create');
+    const shifts = loadFromStorage<StaffShift[]>(KEYS.shifts, []);
+    const offered = shifts.find(shift => shift.id === offeredId);
+    const requested = shifts.find(shift => shift.id === requestedId);
+    if (!offered || !requested || offered.assignee !== staff.username || offered.assignee === requested.assignee ||
+        [offered, requested].some(shift => shift.date < todayISO() || shift.clockIn || shift.cancelledAt)) {
+      throw new Error('Pilih shift aktif milik Anda dan milik rekan.');
+    }
+    const list = loadFromStorage<ShiftExchange[]>(KEYS.exchanges, []);
+    if (list.some(row => row.id === id)) return;
+    if (list.some(row => row.status.startsWith('Menunggu') && [row.offeredId, row.requestedId].some(value => value === offeredId || value === requestedId))) {
+      throw new Error('Salah satu shift sedang diajukan.');
+    }
+    saveToStorage(KEYS.exchanges, [{ id, offeredId, requestedId, from: staff.username, to: requested.assignee, status: 'Menunggu rekan' }, ...list]);
+  }
+
+  reviewShiftExchange(id: string, approve: boolean) {
+    const staff = this.staffFor('workforce', 'edit');
+    const exchanges = loadFromStorage<ShiftExchange[]>(KEYS.exchanges, []);
+    const row = exchanges.find(item => item.id === id);
+    if (!row || !row.status.startsWith('Menunggu')) throw new Error('Pengajuan sudah diproses atau tidak ditemukan.');
+    if (row.status === 'Menunggu rekan') {
+      if (row.to !== staff.username) throw new Error('Hanya rekan yang dituju dapat merespons.');
+      row.status = approve ? 'Menunggu supervisor' : 'Ditolak';
+      row.reviewer = staff.username;
+      saveToStorage(KEYS.exchanges, exchanges);
+      return;
+    }
+    this.supervisor('approve');
+    if (!approve) {
+      row.status = 'Ditolak';
+      row.reviewer = staff.username;
+      saveToStorage(KEYS.exchanges, exchanges);
+      return;
+    }
+    const shifts = loadFromStorage<StaffShift[]>(KEYS.shifts, []);
+    const offered = shifts.find(shift => shift.id === row.offeredId);
+    const requested = shifts.find(shift => shift.id === row.requestedId);
+    if (!offered || !requested || offered.assignee !== row.from || requested.assignee !== row.to ||
+        [offered, requested].some(shift => shift.date < todayISO() || shift.clockIn || shift.cancelledAt)) {
+      throw new Error('Jadwal telah berubah. Tolak pengajuan ini dan buat pengajuan baru.');
+    }
+    const leaves = loadFromStorage<StaffLeave[]>(KEYS.leaves, []);
+    const swapped = [{ ...offered, assignee: row.to, confirmed: undefined }, { ...requested, assignee: row.from, confirmed: undefined }];
+    const other = shifts.filter(shift => shift.id !== offered.id && shift.id !== requested.id);
+    for (const next of swapped) {
+      if (other.some(shift => shift.assignee === next.assignee && shift.date === next.date && !shift.cancelledAt &&
+          next.start < shift.end && next.end > shift.start) || leaves.some(leave => leave.assignee === next.assignee &&
+          leave.status === 'Disetujui' && leave.from <= next.date && next.date <= leave.to)) {
+        throw new Error('Pertukaran bentrok dengan shift lain atau cuti.');
+      }
+    }
+    row.status = 'Disetujui';
+    row.reviewer = staff.username;
+    commitOperations({ [KEYS.exchanges]: exchanges, [KEYS.shifts]: [...other, ...swapped] });
+  }
+
   async requestLeave(id: string, from: string, to: string, reason: string) {
     const staff = this.staffFor('workforce', 'create');
     if (!reason.trim() || !from || !to || from < todayISO() || from > to) throw new Error('Isi alasan dan rentang cuti yang valid.');
@@ -634,6 +730,28 @@ export class LocalRepository implements AppRepository {
       tier: loadFromStorage<Member[]>(KEYS.members, []).find((item) => item.customerId === customer.id)?.tier ?? 'Regular',
       entries: loadFromStorage<PointEntry[]>(KEYS.points, []).filter((item) => item.customerId === customer.id),
     };
+  }
+
+  async demoPosBenefit(invoiceId: string, apply = false) {
+    const staff = this.staffFor('pos', apply ? 'finalize' : 'view');
+    if (!isDemoSeedEnabled()) return null;
+    const tx = loadFromStorage<POSGroomingTransaction[]>(KEYS.posTransactions, []).find(row => row.id === invoiceId);
+    if (!tx?.customerId || !loadFromStorage<Member[]>(KEYS.members, []).some(row => row.customerId === tx.customerId && row.tier === 'Silver')) return null;
+    const balance = paymentBalance(tx);
+    const points = !balance.voided && !balance.due ? demoSilverPoints(balance.net) : 0;
+    const recorded = loadFromStorage<PointEntry[]>(KEYS.points, []).some(row => row.source === invoiceId);
+    if (apply && points > 0 && !recorded) {
+      this.storeEarnedPoints({ id: `DEMO-BENEFIT-${invoiceId}`, customerId: tx.customerId, delta: points,
+        reason: 'Benefit Silver (Simulasi)', source: invoiceId }, staff.username);
+      return { points, recorded: true };
+    }
+    return { points, recorded };
+  }
+
+  private storeEarnedPoints(entry: Omit<PointEntry, 'actor' | 'date'>, actor: string) {
+    const entries = loadFromStorage<PointEntry[]>(KEYS.points, []);
+    if (entries.some(row => row.source === entry.source || row.id === entry.id)) return;
+    saveToStorage(KEYS.points, [{ ...entry, actor, date: new Date().toISOString() }, ...entries]);
   }
 
   async changePoints(input: { id: string; customerId: string; delta: number; reason: string; source?: string; reversalOf?: string }) {
@@ -692,13 +810,39 @@ export class LocalRepository implements AppRepository {
     }
   }
 
+  private storefrontChecked = false;
+
+  private ensureDemoStorefront() {
+    this.ensureSeeded();
+    if (!isDemoSeedEnabled() || this.storefrontChecked) return;
+    const collections = readStorage<Record<string, unknown>>(OPERATIONS_KEY, {});
+    const inventory = loadFromStorage<InventoryItem[]>(KEYS.inventory, []);
+    const movements = loadFromStorage<StockMovement[]>(MOVEMENTS, []);
+    const roomsConfigured = Object.hasOwn(collections, KEYS.hotelRooms) || localStorage.getItem(KEYS.hotelRooms) !== null;
+    const { rooms, catalog } = buildDemoStorefront();
+    const demoProductIds = new Set(catalog.map(item => item.id));
+    const catalogConfigured = inventory.some(item => item.shop || demoProductIds.has(item.id)) ||
+      movements.some(item => demoProductIds.has(item.itemId));
+    const patch: Record<string, unknown> = {};
+    if (!roomsConfigured) patch[KEYS.hotelRooms] = rooms;
+    if (!catalogConfigured) {
+      patch[KEYS.inventory] = [...inventory, ...catalog];
+      patch[MOVEMENTS] = [...movements, ...catalog.map(item => ({
+        id: 'opening-' + item.id, itemId: item.id, delta: item.stock, balance: item.stock, sourceId: 'demo-storefront',
+        reason: 'Saldo awal katalog demo', timestamp: new Date().toISOString(), pic: 'Data demo',
+      } satisfies StockMovement))];
+    }
+    if (Object.keys(patch).length) commitOperations(patch);
+    this.storefrontChecked = true;
+  }
+
   loadServiceDemo(): boolean {
     if (!isDemoSeedEnabled()) throw new Error('Data demo dinonaktifkan pada build ini.');
     const actor = this.requireAction('edit');
     if (actor?.role !== 'Administrator') throw new Error('Memuat demo memerlukan Administrator.');
     const profiles = customers();
     if (profiles.some((item) => item.email.toLowerCase() === demoCustomer.email && item.id !== demoCustomer.id)) throw new Error('Email contoh sudah dipakai oleh akun lain.');
-    const { catalog, tx, collections } = buildDemoServices();
+    const { catalog, transactions, collections } = buildDemoServices();
     const patch: Record<string, unknown> = {};
     const append = (key: string, sample: { id?: string; customerId?: string; number?: string }[]) => {
       const items = loadFromStorage<typeof sample>(key, []);
@@ -708,11 +852,34 @@ export class LocalRepository implements AppRepository {
       if (missing.length) patch[key] = [...items, ...missing];
     };
     append(KEYS.inventory, catalog);
-    append(KEYS.posTransactions, [tx]);
-    for (const [key, values] of Object.entries(collections)) append(key, values);
+    append(KEYS.posTransactions, transactions);
+    const openingStock = new Set(loadFromStorage<StockMovement[]>(MOVEMENTS, [])
+      .filter(movement => movement.sourceId === 'demo-storefront').map(movement => movement.itemId));
+    for (const [key, values] of Object.entries(collections)) {
+      append(key, key === MOVEMENTS ? collections.stockMovements.filter(movement => !openingStock.has(movement.itemId)) : values);
+    }
     if (Object.keys(patch).length > 0) commitOperations(patch);
-    if (!profiles.some((item) => item.id === demoCustomer.id)) writeStorage(customerKey, [...profiles, demoCustomer]);
-    return Object.keys(patch).length > 0;
+    const configured = loadFromStorage<Partial<AppConfig>>(KEYS.config, {});
+    const accounts = configured.roleAccounts ?? loadFromStorage('jeje_cached_roleAccounts', DEFAULT_APP_CONFIG.roleAccounts);
+    const exampleDoctor = DEFAULT_APP_CONFIG.roleAccounts.find(row => row.username === 'dokter-demo');
+    const addDoctor = exampleDoctor && !accounts.some(row => row.username === exampleDoctor.username || row.password === exampleDoctor.password);
+    const rates = { ...DEFAULT_APP_CONFIG.clinicalRates, ...configured.clinicalRates };
+    const configChanged = !!addDoctor || (configured.clinicalRates !== undefined && JSON.stringify(rates) !== JSON.stringify(configured.clinicalRates));
+    if (configChanged) saveToStorage(KEYS.config, { ...configured, clinicalRates: rates,
+      ...(addDoctor ? { roleAccounts: [...accounts, exampleDoctor] } : {}) });
+    let profileChanged = false;
+    const saved = profiles.find(item => item.id === demoCustomer.id);
+    if (!saved) writeStorage(customerKey, [...profiles, demoCustomer]);
+    else {
+      const pets = saved.pets.map(pet => {
+        const example = demoCustomer.pets.find(item => item.id === pet.id);
+        if (!example) return pet;
+        return { ...example, ...pet, weights: pet.weights.length ? pet.weights : example.weights };
+      });
+      profileChanged = JSON.stringify(pets) !== JSON.stringify(saved.pets);
+      if (profileChanged) writeStorage(customerKey, profiles.map(item => item.id === saved.id ? { ...saved, pets } : item));
+    }
+    return !saved || profileChanged || configChanged || Object.keys(patch).length > 0;
   }
 
   /** Hapus seluruh data & regenerasi data dummy demo. */
@@ -751,7 +918,11 @@ export class LocalRepository implements AppRepository {
     const idx = list.findIndex((r) => r.id === res.id);
     const staff = this.requireAction(idx < 0 ? 'create' : 'edit', true);
     if (!staff && (res.status !== 'Waiting' || res.materialsUsed?.length)) throw new Error('Reservasi publik harus menunggu verifikasi.');
-    if (res.status === 'Completed' && oldSlot?.status !== 'Completed') this.requireAction('finalize');
+    if (res.status === 'Completed') {
+      if (oldSlot?.status !== 'Completed') this.requireAction('finalize');
+      if ((oldSlot?.status !== 'Completed' || JSON.stringify(oldSlot.steps) !== JSON.stringify(res.steps)) &&
+          !groomingStagesComplete(res.steps)) throw new Error('Selesaikan kelima tahap grooming sebelum menandai layanan selesai.');
+    }
     const before = list[idx]?.materialsUsed ?? [];
     const old = idx >= 0 ? reservationIdentity(list[idx]) : undefined;
     const value = reservationIdentity({ ...old, ...res, customerId: res.customerId ?? old?.customerId, petId: res.petId ?? old?.petId });
@@ -938,6 +1109,8 @@ export class LocalRepository implements AppRepository {
     this.requireAction(idx < 0 ? 'create' : 'edit');
     const previous = list[idx];
     if (previous?.dischargeApproval) throw new Error('Riwayat kepulangan pasien sudah final.');
+    const transitionError = surgeryTransitionError(surgery);
+    if (transitionError && (previous?.status !== surgery.status || !surgeryTransitionError(previous))) throw new Error(transitionError);
     if (surgery.dischargeApproval) {
       this.requireAction('approve');
       const session = readStorage<{ state?: { session?: { username: string; role: string } } }>('jpc_app_state', {}).state?.session;

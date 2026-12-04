@@ -49,6 +49,7 @@ export const TAB_GROUPS: TabGroup[] = [
   {
     label: 'Antrean & Proses',
     tabs: [
+      { id: 'vet', label: 'Dasbor Dokter', icon: Stethoscope },
       { id: 'queue', label: 'Antrean Layanan', icon: ListChecks },
       { id: 'appointments', label: 'Antrean Klinik', icon: Stethoscope },
       { id: 'queueDisplay', label: 'Layar Antrean TV', icon: MonitorPlay },

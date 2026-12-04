@@ -8,6 +8,9 @@ export interface CustomerPet {
   species: PetType;
   breed: string;
   birthday: string;
+  color?: string;
+  gender?: string;
+  photo?: string;
   microchip: string;
   allergy: string;
   sterile: boolean;

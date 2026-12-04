@@ -12,6 +12,7 @@ const HotelPage = lazy(() => import('../features/services/HotelPage'));
 const ShopPage = lazy(() => import('../features/services/ShopPage'));
 const CustomerHome = lazy(() => import('../features/customer/CustomerHome'));
 const PortalPage = lazy(() => import('../features/portal'));
+const VetDashboard = lazy(() => import('../features/clinical/VetDashboard'));
 const AppointmentPortal = lazy(() => import('../features/appointment/AppointmentPortal'));
 const InpatientManager = lazy(() => import('../features/inpatients/InpatientManager'));
 const PublicTracker = lazy(() => import('../features/public-tracker/PublicTracker'));
@@ -68,6 +69,7 @@ export default function TabRouter({
       return <AppointmentPortal />;
     case 'tracker':
       return <PublicTracker />;
+    case 'vet': return <VetDashboard />;
     case 'appointments':
       return <ServiceQueue initialMode="clinic" onEditReservation={(res) => (res ? onOpenEditReservation?.(res) : onOpenAddReservation?.())} onOpenResume={(res) => onOpenResume?.(res)} />;
     case 'inpatients':

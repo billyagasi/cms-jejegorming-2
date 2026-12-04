@@ -742,20 +742,19 @@ export function buildDemoClinicalFollowUps(): ClinicalFollowUp[] {
 
 /** Jalankan seluruh seeding demo ke localStorage. */
 export function seedDemoDataToStorage(write: (key: string, value: unknown) => void): void {
-  write('jeje_cached_reservations', buildDemoReservations());
   write('jeje_cached_logs', buildDemoLogs());
-  const { catalog, tx, collections } = buildDemoServices();
+  const { catalog, transactions, collections } = buildDemoServices();
   write('jeje_cached_inventory', [...catalog, ...buildDemoInventory()]);
-  write('jeje_cached_pos_transactions', [tx, ...buildDemoPos()]);
+  write('jeje_cached_pos_transactions', [...transactions, ...buildDemoPos()]);
   const profiles = customers();
   if (!profiles.some((item) => item.id === demoCustomer.id || item.email.toLowerCase() === demoCustomer.email)) {
     write(customerKey, [...profiles, demoCustomer]);
   }
-  for (const [key, value] of Object.entries(collections)) write(key, value);
+  const legacy: Record<string, { id: string }[]> = {
+    jeje_cached_reservations: buildDemoReservations(), jpc_appointments: buildDemoAppointments(),
+    jpc_inpatients: buildDemoInpatients(), jpc_surgeries: buildDemoSurgeries(), jpc_vaccinations: buildDemoVaccinations(),
+    jpc_clinical_follow_ups: buildDemoClinicalFollowUps(),
+  };
+  for (const [key, value] of Object.entries(collections)) write(key, [...(legacy[key] ?? []), ...value]);
   write('jeje_cached_activityLogs', buildDemoActivity());
-  write('jpc_appointments', buildDemoAppointments());
-  write('jpc_inpatients', buildDemoInpatients());
-  write('jpc_surgeries', buildDemoSurgeries());
-  write('jpc_vaccinations', buildDemoVaccinations());
-  write('jpc_clinical_follow_ups', buildDemoClinicalFollowUps());
 }

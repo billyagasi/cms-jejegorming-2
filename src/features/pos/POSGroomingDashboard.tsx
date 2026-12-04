@@ -1,3 +1,4 @@
+import DemoPosBenefit from './DemoPosBenefit';
 import { downloadPdf } from '../services/documentPdf';
 import { hotelBill } from '../../data-layer/services';
 import StaffActionButton from '../../app/StaffActionButton';
@@ -422,6 +423,7 @@ export default function POSGroomingDashboard() {
           </StaffActionButton>
         }
       >
+        {receiptTx?.customerId && import.meta.env.VITE_DEMO_SEED !== 'false' && <DemoPosBenefit invoiceId={receiptTx.id} canFinalize={can('finalize')} />}
         {receiptTx && (
           <div id="printable-receipt-area" className="mx-auto max-w-xs rounded-lg border border-slate-200 bg-white p-4 text-slate-800">
             <div className="text-center">

@@ -37,7 +37,7 @@ export default function StaffLoginModal({ isOpen, onClose }: StaffLoginModalProp
     if (acc) {
       const allowed = accountTabs(acc);
       const role = acc.role.toLowerCase();
-      const preferred: TabId = role.includes('kasir') ? 'pos' : role.includes('dokter') ? 'appointments' : 'queue';
+      const preferred: TabId = role.includes('kasir') ? 'pos' : role.includes('dokter') ? (allowed.includes('vet') ? 'vet' : 'appointments') : 'queue';
       const target = [preferred, 'queue' as const, ...TAB_GROUPS.flatMap(group => group.tabs.map(tab => tab.id))]
         .find(tab => allowed.includes(tab));
       if (!target) { setError('Akun belum diberi akses ke modul. Hubungi administrator.'); return; }

@@ -31,6 +31,7 @@ export default function ShopPage() {
 
   return <div className="space-y-4">
     <h2 className="font-display text-2xl font-bold">Pet Shop</h2>
+    {!staff && <p className="text-sm text-slate-600 dark:text-slate-300">Cek harga dan stok. Pesanan dikonfirmasi staf sebelum dibayar di kasir.</p>}
     {(query.error || mutation.error) && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{(query.error ?? mutation.error)?.message}</p>}
     {query.isPending && <p role="status">Memuat Pet Shop…</p>}
     {staff && <CatalogEditor disabled={!can('edit') || mutation.isPending} products={products}
@@ -43,7 +44,7 @@ export default function ShopPage() {
             {[...new Set(products.map((product) => product.category))].sort().map((name) => <option key={name}>{name}</option>)}
           </Select>
         </div>
-        {!visible.length && !query.isPending && <p>Produk tidak ditemukan.</p>}
+        {!visible.length && query.isSuccess && <p>{products.length ? 'Produk tidak cocok dengan pencarian.' : 'Belum ada produk yang dipublikasikan.'}</p>}
         <div className="grid gap-4 sm:grid-cols-2">{visible.map((item) => <Card key={item.id} className="space-y-2">
           {item.photo && <img className="aspect-video w-full rounded-lg object-cover" src={item.photo} alt={item.name} />}
           <h3 className="font-bold">{item.name}</h3>
@@ -65,7 +66,7 @@ export default function ShopPage() {
         <p className="text-sm">Bayar melalui kasir setelah pesanan dikonfirmasi.</p>
       </Card>}
     </div>
-    <h3 className="font-bold">Pesanan Shop</h3>
+    {(staff || customer) && <><h3 className="font-bold">{staff ? 'Pesanan Shop' : 'Pesanan saya'}</h3>
     {!data?.orders.length && !query.isPending && <p className="text-sm">Belum ada pesanan.</p>}
     <div className="grid gap-3 lg:grid-cols-2">{data?.orders.map((order) => <Card className="space-y-2" key={order.id}>
       <div className="flex flex-wrap items-center gap-2"><p className="break-all text-sm font-bold">{order.id}</p><Badge tone="brand">{order.status}</Badge></div>
@@ -76,7 +77,7 @@ export default function ShopPage() {
         {['Menunggu Konfirmasi', 'Dikonfirmasi'].includes(order.status) && <Button variant="secondary" disabled={!can('approve') || mutation.isPending} onClick={() => mutation.mutate(() => localOperations().updateShopOrder(order.id, 'Dibatalkan'))}>Batalkan</Button>}
         {order.status === 'Siap Diambil' && <Button disabled={!can('approve') || mutation.isPending} onClick={() => mutation.mutate(() => localOperations().updateShopOrder(order.id, 'Diserahkan'))}>Serahkan pesanan</Button>}
       </div>}
-    </Card>)}</div>
+    </Card>)}</div></>}
   </div>;
 }
 

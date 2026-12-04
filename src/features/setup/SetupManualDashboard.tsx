@@ -134,11 +134,11 @@ export default function SetupManualDashboard({ onEditReservation }: SetupManualD
             try {
               const loaded = localOperations().loadServiceDemo();
               void queryClient.invalidateQueries();
-              pushToast({ tone: 'success', title: loaded ? 'Contoh E–G dimuat' : 'Contoh E–G sudah tersedia' });
+              pushToast({ tone: 'success', title: loaded ? 'Data demo dimuat' : 'Data demo sudah tersedia' });
             } catch (error) {
               pushToast({ tone: 'error', title: 'Data demo gagal dimuat', message: error instanceof Error ? error.message : undefined });
             }
-          }}>Muat contoh E–G</Button>}
+          }}>Muat data demo</Button>}
           <Button variant="secondary" size="sm" disabled={!administrator} onClick={() => setResetConfirmOpen(true)} title="Hapus semua data & regenerasi dummy">
             <RotateCcw size={13} /> Reset Demo Data
           </Button>
