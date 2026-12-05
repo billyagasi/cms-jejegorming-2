@@ -31,7 +31,7 @@ import { loadFromStorage as readStorage, saveToStorage as writeStorage } from '.
 import { DEFAULT_APP_CONFIG, DEFAULT_WA_TEMPLATES } from './seeds';
 import { applyStockDelta, stockDelta, type StockMovement, type StockUsage } from './stock';
 import { clinicBill, groomingBill } from '../features/pos/serviceBill';
-import { buildDemoServices, buildDemoStorefront, demoCustomer } from './demoServices';
+import { buildDemoCommission, buildDemoServices, buildDemoStorefront, demoCustomer } from './demoServices';
 import { seedDemoDataToStorage } from './demoSeed';
 
 /**
@@ -121,17 +121,14 @@ function stockPatch(before: StockUsage[], after: StockUsage[], sourceId: string,
 }
 
 const DEMO_FLAG = 'jpc_demo_seeded';
+const DEMO_SEED_VERSION = '2';
 
 function isDemoSeedEnabled(): boolean {
   return (import.meta.env.VITE_DEMO_SEED as string | undefined) !== 'false';
 }
 
-function isKeyEmpty(key: string): boolean {
-  try {
-    return !loadFromStorage<unknown[] | null>(key, null)?.length;
-  } catch {
-    return true;
-  }
+function missingDemoPayroll(samples: Payroll[], existing: Payroll[]) {
+  return samples.filter((sample) => !existing.some((item) => item.id === sample.id || payrollPeriodConflict(item, sample)));
 }
 
 function sortDesc<T>(arr: T[], getTs: (item: T) => string): T[] {
@@ -531,6 +528,7 @@ export class LocalRepository implements AppRepository {
 
   async managementSummary() {
     this.staffFor('laporan', 'view');
+    this.ensureSeeded();
     const inventory = loadFromStorage<InventoryItem[]>(KEYS.inventory, []);
     const payroll = loadFromStorage<Payroll[]>(KEYS.payroll, []);
     return {
@@ -801,14 +799,24 @@ export class LocalRepository implements AppRepository {
     if (!isDemoSeedEnabled()) return;
     try {
       this.repairDemoReservationIds();
-      if (localStorage.getItem(DEMO_FLAG) === 'true') return;
-      // Hanya seed bila data utama benar-benar kosong (jangan menimpa data nyata)
-      if (!isKeyEmpty(KEYS.reservations)) {
-        localStorage.setItem(DEMO_FLAG, 'true');
-        return;
+      const version = localStorage.getItem(DEMO_FLAG);
+      if (version === DEMO_SEED_VERSION) return;
+      const reservations = loadFromStorage<Reservation[]>(KEYS.reservations, []);
+      if (!reservations.length && version === null) {
+        seedDemoDataToStorage((key, value) => saveToStorage(key, value));
+      } else if (reservations.some((item) => item.customerId === demoCustomer.id || /^demo-res-00[1-8]$/.test(item.id))) {
+        const demo = buildDemoCommission(reservations);
+        const payroll = loadFromStorage<Payroll[]>(KEYS.payroll, []);
+        const newReservations = demo.reservations.filter((sample) => !reservations.some((item) => item.id === sample.id));
+        const newSlips = missingDemoPayroll(demo.payroll, payroll);
+        if (newReservations.length || newSlips.length) {
+          commitOperations({
+            [KEYS.reservations]: [...reservations, ...newReservations],
+            [KEYS.payroll]: [...payroll, ...newSlips],
+          });
+        }
       }
-      seedDemoDataToStorage((key, value) => saveToStorage(key, value as never));
-      localStorage.setItem(DEMO_FLAG, 'true');
+      localStorage.setItem(DEMO_FLAG, DEMO_SEED_VERSION);
     } catch {
       // localStorage diblokir — abaikan
     }
@@ -867,7 +875,7 @@ export class LocalRepository implements AppRepository {
       append(key, key === MOVEMENTS ? collections.stockMovements.filter(movement => !openingStock.has(movement.itemId)) : values);
     }
     const payroll = loadFromStorage<Payroll[]>(KEYS.payroll, []);
-    const missingPayroll = demoPayroll.filter((sample) => !payroll.some((item) => item.id === sample.id || payrollPeriodConflict(item, sample)));
+    const missingPayroll = missingDemoPayroll(demoPayroll, payroll);
     if (missingPayroll.length) patch[KEYS.payroll] = [...payroll, ...missingPayroll];
     if (Object.keys(patch).length > 0) commitOperations(patch);
     const configured = loadFromStorage<Partial<AppConfig>>(KEYS.config, {});
@@ -901,7 +909,7 @@ export class LocalRepository implements AppRepository {
       Object.values(KEYS).forEach((key) => localStorage.removeItem(key));
       seedDemoDataToStorage((key, value) => saveToStorage(key, value));
       if (sessionStorage.getItem('jpc_customer_session') === demoCustomer.id) sessionStorage.removeItem('jpc_customer_session');
-      localStorage.setItem(DEMO_FLAG, 'true');
+      localStorage.setItem(DEMO_FLAG, DEMO_SEED_VERSION);
     } catch {
       /* diabaikan */
     }

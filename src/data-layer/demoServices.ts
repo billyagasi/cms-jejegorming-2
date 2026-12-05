@@ -13,6 +13,7 @@ import { groomingBill } from '../features/pos/serviceBill';
 import { paymentBalance, type PaymentEntry } from './payments';
 import { reservationIdentity } from './patientIdentity';
 
+const PREVIOUS_COMMISSION_VISIT = 'demo-commission-grooming-previous';
 const CURRENT_COMMISSION_VISIT = 'demo-commission-grooming-current';
 
 export const demoCustomer: Customer = {
@@ -49,10 +50,10 @@ export function buildDemoStorefront() {
   return { rooms, catalog };
 }
 
-function buildDemoCommission(grooming: Reservation) {
+export function buildDemoCommission(existingReservations: Reservation[] = [], grooming = buildDemoClinical(demoCustomer).grooming[0]) {
   const dayOfMonth = new Date().getDate();
   const visits = [
-    { id: 'demo-commission-grooming-previous', offset: -dayOfMonth },
+    { id: PREVIOUS_COMMISSION_VISIT, offset: -dayOfMonth },
     { id: CURRENT_COMMISSION_VISIT, offset: Math.max(-1, 1 - dayOfMonth) },
   ];
   const pics = ['junior', 'junior', 'bathing', 'stylist', 'stylist'];
@@ -67,15 +68,17 @@ function buildDemoCommission(grooming: Reservation) {
       return { ...step, pic: pics[index], startedAt: isoAt(offset, 10, index * 10), finishedAt, updatedAt: finishedAt };
     }),
   }));
-  const month = reservations[0].date.slice(0, 7);
+  const previous = existingReservations.find((item) => item.id === PREVIOUS_COMMISSION_VISIT) ?? reservations[0];
+  const month = previous.date.slice(0, 7);
   const entries = [
     { assignee: 'junior', base: 2400000, commissionRate: 10000, allowance: 0, deductions: 0 },
     { assignee: 'bathing', base: 2600000, commissionRate: 12000, allowance: 50000, deductions: 0 },
     { assignee: 'stylist', base: 2800000, commissionRate: 15000, allowance: 75000, deductions: 25000 },
   ];
-  const payroll: Payroll[] = entries.map((entry) => {
-    const completedSteps = countPayrollSteps(reservations, entry.assignee, month);
-    return {
+  const payroll: Payroll[] = entries.flatMap((entry) => {
+    const completedSteps = countPayrollSteps([previous], entry.assignee, month);
+    if (!completedSteps) return [];
+    return [{
       ...entry,
       id: `demo-commission-slip-${entry.assignee}`,
       month,
@@ -83,7 +86,7 @@ function buildDemoCommission(grooming: Reservation) {
       net: entry.base + completedSteps * entry.commissionRate + entry.allowance - entry.deductions,
       at: isoAt(0, 8),
       actor: 'admin',
-    };
+    }];
   });
   return { reservations, payroll };
 }
@@ -159,7 +162,7 @@ export function buildDemoServices(existingReservations: Reservation[] = [], exis
     ...invoiceRecord(tx), number: 'DEMO-INV-001', version: 1, issuedAt: tx.timestamp,
   }];
   const clinical = buildDemoClinical(demoCustomer);
-  const commission = buildDemoCommission(clinical.grooming[0]);
+  const commission = buildDemoCommission(existingReservations, clinical.grooming[0]);
   const groomingIncome = buildDemoGroomingIncome(commission.reservations, existingReservations, existingTransactions);
   const clinicTx: POSGroomingTransaction = {
     ...tx, id: 'demo-pos-clinic-grooming', timestamp: isoAt(-3, 13), totalPembelian: 0, totalJasa: 150000, totalTransaction: 150000,
