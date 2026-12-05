@@ -81,9 +81,10 @@ export const TAB_GROUPS: TabGroup[] = [
   },
 ];
 
-export const TAB_LABELS: Record<TabId, string> = Object.fromEntries(
-  TAB_GROUPS.flatMap((g) => g.tabs.map((t) => [t.id, t.label]))
-) as Record<TabId, string>;
+export const TAB_LABELS: Record<TabId, string> = Object.fromEntries([
+  ...TAB_GROUPS.flatMap((g) => g.tabs.map((t) => [t.id, t.label])),
+  ['customerDashboard', 'Dashboard Pelanggan'],
+]) as Record<TabId, string>;
 
 /** Tab yang bisa diakses tanpa login backoffice */
 export const PUBLIC_TABS: TabId[] = ['home', 'portal', 'appointment', 'tracker', 'hotel', 'shop', 'documents'];

@@ -1,14 +1,14 @@
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 
-export function PublicWelcome({ onLogin }: { onLogin: () => void }) {
+export function PublicWelcome({ onLogin }: { onLogin?: () => void }) {
   return <section className="grid overflow-hidden rounded-xl bg-brand-900 text-white md:grid-cols-2">
     <div className="flex flex-col items-start justify-center gap-4 p-6 sm:p-8">
       <h2 className="text-3xl sm:text-4xl">Jeje Pet Care</h2>
       <p className="max-w-sm text-brand-50">Pesan grooming, pemeriksaan klinik, dan penitipan untuk hewan kesayangan Anda.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => document.getElementById('pesan-layanan')?.focus()}>Pilih layanan</Button>
-        <Button variant="secondary" onClick={onLogin}>Masuk</Button>
+        {onLogin && <Button variant="secondary" onClick={onLogin}>Masuk</Button>}
       </div>
     </div>
     <img className="h-52 w-full object-cover md:h-full" src="/demo/images.jpg" alt="Kucing sedang disisir di meja grooming" width="678" height="452" />

@@ -660,7 +660,7 @@ export default function PortalPage() {
 
       <Modal isOpen={tickets.length > 0} onClose={() => setTickets([])} title="Reservasi diterima" size="sm">
         <p className="text-sm">Reservasi menunggu konfirmasi staf. {account ? 'Pantau statusnya dari dashboard.' : 'Simpan kode tiket untuk melacak status.'}</p>
-        {account && !session && <Button className="mt-4" onClick={() => setTab('home')}>Buka dashboard</Button>}
+        {account && !session && <Button className="mt-4" onClick={() => setTab('customerDashboard')}>Buka dashboard</Button>}
         <ul className="mt-4 divide-y divide-slate-200">{tickets.map(ticket => <li key={ticket.id} className="space-y-2 py-3">
           <strong>{ticket.petName}</strong><p>{formatDayDateID(ticket.date)} · {ticket.timeSlot}</p>
           <p className="break-all text-sm">Kode tiket <strong>{ticket.id}</strong></p>

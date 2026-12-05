@@ -47,12 +47,13 @@ export default function TabRouter({
 }: TabRouterProps) {
   const currentTab = useAppStore((s) => s.currentTab);
   const { isAuthenticated, isTabAllowed } = useRbac();
+  const permissionTab = currentTab === 'customerDashboard' ? 'home' : currentTab;
 
   // Tab non-publik wajib login backoffice
-  if (!isAuthenticated && !PUBLIC_TABS.includes(currentTab)) {
+  if (!isAuthenticated && !PUBLIC_TABS.includes(permissionTab)) {
     return <FeaturePlaceholder title="Akses BackOffice Diperlukan" />;
   }
-  if (isAuthenticated && !isTabAllowed(currentTab)) {
+  if (isAuthenticated && !isTabAllowed(permissionTab)) {
     return <FeaturePlaceholder title="Akses Ditutup" />;
   }
 
@@ -63,6 +64,7 @@ export default function TabRouter({
     case 'hotel': return <HotelPage />;
     case 'shop': return <ShopPage />;
     case 'home': return <CustomerHome />;
+    case 'customerDashboard': return <CustomerHome dashboard />;
     case 'portal':
       return <PortalPage />;
     case 'appointment':

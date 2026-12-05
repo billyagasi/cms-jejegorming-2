@@ -37,13 +37,14 @@ function ServiceMenu() {
   </Card>;
 }
 
-export default function CustomerHome() {
+export default function CustomerHome({ dashboard = false }: { dashboard?: boolean }) {
+  const setTab = useAppStore((state) => state.setTab);
   const [customer, setCustomer] = useState(currentCustomer);
   const [loginOpen, setLoginOpen] = useState(false);
   const [section, setSection] = useState<typeof sections[number][0]>('services');
 
-  if (!customer) return <div className="mx-auto max-w-5xl space-y-5">
-    <PublicWelcome onLogin={() => setLoginOpen(true)} />
+  if (!dashboard || !customer) return <div className="mx-auto max-w-5xl space-y-5">
+    <PublicWelcome onLogin={customer ? undefined : () => setLoginOpen(true)} />
     <ServiceMenu />
     <StorefrontPreview />
     <PublicInformation />
@@ -54,6 +55,7 @@ export default function CustomerHome() {
       setCustomer(profile);
       setLoginOpen(false);
       setSection('services');
+      setTab('customerDashboard');
     }} />}
   </div>;
 
@@ -63,7 +65,7 @@ export default function CustomerHome() {
         <h2 className="font-display text-2xl font-semibold">Dashboard pelanggan</h2>
         <p className="text-sm text-slate-600 dark:text-slate-300">{customer.name}</p>
       </div>
-      <Button variant="secondary" onClick={() => { setCustomerSession(null); setCustomer(undefined); }}>Keluar</Button>
+      <Button variant="secondary" onClick={() => { setCustomerSession(null); setCustomer(undefined); setTab('home'); }}>Keluar</Button>
     </header>
     <nav aria-label="Menu dashboard pelanggan" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
       {sections.map(([id, label]) => <Button key={id} aria-pressed={section === id} variant={section === id ? 'primary' : 'secondary'}

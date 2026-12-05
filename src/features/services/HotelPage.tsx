@@ -45,7 +45,7 @@ export default function HotelPage() {
       </Card> : <Card className="space-y-3"><h3 className="font-bold">Booking penitipan</h3>
         {!customer?.pets.length ? <>{dates}
           <p className="text-sm">{customer ? 'Tambahkan profil hewan untuk membuat booking.' : 'Masuk untuk memilih hewan dan membuat booking.'}</p>
-          <Button onClick={() => setTab('home')}>Buka profil pelanggan</Button></> :
+          <Button onClick={() => setTab(customer ? 'customerDashboard' : 'home')}>Buka profil pelanggan</Button></> :
           <ServiceForm label="Pesan kandang" disabled={mutation.isPending || !openRooms.length || nights(date, departure) < 1} onSubmit={(form) => {
             mutation.mutate(async () => localOperations().bookHotel({ id, petId: field(form, 'pet'), roomId: field(form, 'room'), date, departure,
               emergency: field(form, 'emergency'), care: field(form, 'care'), consent: form.has('consent'), vaccineProof: await attachment(form, 'vaccine', ['image/jpeg','image/png','image/webp','application/pdf']) }), { onSuccess: () => setId(generateId('HOT')) });

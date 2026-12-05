@@ -1,12 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import { useAppStore } from './store';
+import { useAppStore, type TabId } from './store';
 import { useRbac } from './useRbac';
 import { customerSessionId, subscribeCustomerSession } from '../data-layer/customers';
 
-/**
- * Pemilih layanan untuk GUEST: reservasi dan pelacakan status tanpa akun.
- * Staf yang login tidak melihat ini — mereka pakai sidebar.
- */
 export default function GuestTabSwitcher() {
   const currentTab = useAppStore((s) => s.currentTab);
   const setTab = useAppStore((s) => s.setTab);
@@ -15,13 +11,14 @@ export default function GuestTabSwitcher() {
 
   if (isAuthenticated) return null;
 
-  const options = [
-    { id: 'home' as const, label: customer ? 'Dashboard' : 'Beranda' },
-    { id: 'tracker' as const, label: 'Cek Status' },
+  const options: { id: TabId; label: string }[] = [
+    { id: 'home', label: 'Beranda' },
   ];
+  if (customer) options.push({ id: 'customerDashboard', label: 'Dashboard' });
+  options.push({ id: 'tracker', label: 'Cek Status' });
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pt-4 sm:px-6">
+    <div className="sticky top-16 z-30 mx-auto w-full max-w-5xl bg-[#f7f7f2] px-4 pt-4 sm:px-6 dark:bg-slate-950">
       <div
         className="mx-auto inline-flex w-full items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900"
         role="navigation" aria-label="Portal pelanggan"
