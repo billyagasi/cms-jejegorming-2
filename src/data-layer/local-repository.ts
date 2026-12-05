@@ -1,6 +1,6 @@
 import { groomingStagesComplete, surgeryTransitionError } from './serviceFinalization';
 import { clinicalCharges } from './clinicalCharges';
-import { purchaseReceipts, demoSilverPoints } from './backoffice';
+import { countPayrollSteps, demoSilverPoints, payrollPeriodConflict, purchaseReceipts } from './backoffice';
 import type { Supplier, PurchaseOrder, StaffTask, StaffShift, ShiftExchange, StaffLeave, Payroll, Member, PointEntry } from './backoffice';
 import { serviceRecords, type IssuedDocument, type ServiceRecord } from './documents';
 import { currentCustomer, customerByContact, customerKey, customers, newPet, saveCustomer } from './customers';
@@ -708,9 +708,9 @@ export class LocalRepository implements AppRepository {
     if (!config.roleAccounts.some((item) => item.username === input.assignee)) throw new Error('Akun staf tidak ditemukan.');
     const payroll = loadFromStorage<Payroll[]>(KEYS.payroll, []);
     const id = `SLIP-${input.assignee}-${input.month}`;
-    if (payroll.some((item) => item.id === id || (input.commissionRate > 0 && item.commissionRate > 0 && item.month === input.month && (item.groomingPic || item.assignee) === (input.groomingPic || input.assignee)))) throw new Error('Slip untuk staf dan periode ini sudah terbit.');
-    const completedSteps = loadFromStorage<Reservation[]>(KEYS.reservations, []).reduce((count, item) => count + (item.status === 'Completed'
-      ? item.steps.filter((step) => step.pic === (input.groomingPic || input.assignee) && step.status === 'completed' && (step.finishedAt ? todayISO(new Date(step.finishedAt)) : item.date).startsWith(input.month)).length : 0), 0);
+    if (payroll.some((item) => item.id === id || payrollPeriodConflict(item, input))) throw new Error('Slip untuk staf dan periode ini sudah terbit.');
+    const reservations = loadFromStorage<Reservation[]>(KEYS.reservations, []);
+    const completedSteps = countPayrollSteps(reservations, input.groomingPic || input.assignee, input.month);
     const net = input.base + input.commissionRate * completedSteps + input.allowance - input.deductions;
     if (!Number.isSafeInteger(net) || net < 0) throw new Error('Gaji bersih tidak valid.');
     saveToStorage(KEYS.payroll, [{ ...input, id, completedSteps, net, at: new Date().toISOString(), actor: staff.username }, ...payroll]);
@@ -842,7 +842,10 @@ export class LocalRepository implements AppRepository {
     if (actor?.role !== 'Administrator') throw new Error('Memuat demo memerlukan Administrator.');
     const profiles = customers();
     if (profiles.some((item) => item.email.toLowerCase() === demoCustomer.email && item.id !== demoCustomer.id)) throw new Error('Email contoh sudah dipakai oleh akun lain.');
-    const { catalog, transactions, collections } = buildDemoServices();
+    const { catalog, transactions, collections } = buildDemoServices(
+      loadFromStorage<Reservation[]>(KEYS.reservations, []),
+      loadFromStorage<POSGroomingTransaction[]>(KEYS.posTransactions, []),
+    );
     const patch: Record<string, unknown> = {};
     const append = (key: string, sample: { id?: string; customerId?: string; number?: string }[]) => {
       const items = loadFromStorage<typeof sample>(key, []);
@@ -855,9 +858,13 @@ export class LocalRepository implements AppRepository {
     append(KEYS.posTransactions, transactions);
     const openingStock = new Set(loadFromStorage<StockMovement[]>(MOVEMENTS, [])
       .filter(movement => movement.sourceId === 'demo-storefront').map(movement => movement.itemId));
-    for (const [key, values] of Object.entries(collections)) {
+    const { payroll: demoPayroll, ...services } = collections;
+    for (const [key, values] of Object.entries(services)) {
       append(key, key === MOVEMENTS ? collections.stockMovements.filter(movement => !openingStock.has(movement.itemId)) : values);
     }
+    const payroll = loadFromStorage<Payroll[]>(KEYS.payroll, []);
+    const missingPayroll = demoPayroll.filter((sample) => !payroll.some((item) => item.id === sample.id || payrollPeriodConflict(item, sample)));
+    if (missingPayroll.length) patch[KEYS.payroll] = [...payroll, ...missingPayroll];
     if (Object.keys(patch).length > 0) commitOperations(patch);
     const configured = loadFromStorage<Partial<AppConfig>>(KEYS.config, {});
     const accounts = configured.roleAccounts ?? loadFromStorage('jeje_cached_roleAccounts', DEFAULT_APP_CONFIG.roleAccounts);

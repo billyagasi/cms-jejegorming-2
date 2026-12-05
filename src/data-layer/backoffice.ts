@@ -1,3 +1,6 @@
+import { todayISO } from '../lib/format';
+import type { Reservation } from '../types';
+
 export interface Supplier {
   id: string;
   name: string;
@@ -69,6 +72,27 @@ export interface Payroll {
   at: string;
   actor: string;
 }
+
+export function countPayrollSteps(reservations: Reservation[], pic: string, month: string): number {
+  return reservations.reduce((count, reservation) => {
+    if (reservation.status !== 'Completed') return count;
+    return count + reservation.steps.filter((step) => {
+      if (step.pic !== pic || step.status !== 'completed') return false;
+      const date = step.finishedAt ? todayISO(new Date(step.finishedAt)) : reservation.date;
+      return date.startsWith(month);
+    }).length;
+  }, 0);
+}
+
+export function payrollPeriodConflict(existing: Payroll, input: Pick<Payroll, 'assignee' | 'month' | 'commissionRate' | 'groomingPic'>): boolean {
+  return existing.month === input.month && (
+    existing.assignee === input.assignee || (
+      existing.commissionRate > 0 && input.commissionRate > 0 &&
+      (existing.groomingPic || existing.assignee) === (input.groomingPic || input.assignee)
+    )
+  );
+}
+
 export interface Member {
   customerId: string;
   tier: 'Regular' | 'Silver' | 'Gold';
