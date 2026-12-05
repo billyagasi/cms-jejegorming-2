@@ -67,6 +67,7 @@ export default function PetDraftCard({
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {!pet.petId && <>
         <Field label="Nama Peliharaan" required>
           <Input
             value={pet.petName}
@@ -97,8 +98,11 @@ export default function PetDraftCard({
             </Select>
           </Field>
         </div>
+        </>}
         <Field label="Riwayat Vaksin">
           <Select value={pet.petVaccine} onChange={(e) => onChange(pet.id, 'petVaccine', e.target.value)}>
+            <option value="">Belum diketahui</option>
+            {!!pet.petVaccine && !vaccines.includes(pet.petVaccine) && <option>{pet.petVaccine}</option>}
             {vaccines.map((v) => (
               <option key={v} value={v}>
                 {v}

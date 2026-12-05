@@ -1,5 +1,7 @@
+import { useSyncExternalStore } from 'react';
 import { useAppStore } from './store';
 import { useRbac } from './useRbac';
+import { customerSessionId, subscribeCustomerSession } from '../data-layer/customers';
 
 /**
  * Pemilih layanan untuk GUEST: reservasi dan pelacakan status tanpa akun.
@@ -9,11 +11,12 @@ export default function GuestTabSwitcher() {
   const currentTab = useAppStore((s) => s.currentTab);
   const setTab = useAppStore((s) => s.setTab);
   const { isAuthenticated } = useRbac();
+  const customer = useSyncExternalStore(subscribeCustomerSession, customerSessionId);
 
   if (isAuthenticated) return null;
 
   const options = [
-    { id: 'home' as const, label: 'Beranda' },
+    { id: 'home' as const, label: customer ? 'Dashboard' : 'Beranda' },
     { id: 'tracker' as const, label: 'Cek Status' },
   ];
 

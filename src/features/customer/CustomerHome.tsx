@@ -1,153 +1,213 @@
-import StorefrontPreview from './StorefrontPreview';
-import { PublicInformation, PublicWelcome } from './PublicWelcome';
-import PetProfileHistory from './PetProfileHistory';
-import { mapAttachments } from '../../data-layer/attachments';
-import { attachment } from '../services/ServiceForm';
+import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { localOperations } from '../../data-layer';
-import { ArrowUpRight, Hotel, Scissors, ShoppingBag, Stethoscope } from 'lucide-react';
-import { useState } from 'react';
-import Card from '../../components/ui/Card';
-import Button from '../../components/ui/Button';
-import { Field, Input, Select } from '../../components/ui/Input';
-import { currentCustomer, customerByContact, newPet, saveCustomer, type Customer } from '../../data-layer/customers';
-import { generateId, todayISO } from '../../lib/format';
+import { Hotel, Scissors, ShoppingBag, Stethoscope } from 'lucide-react';
 import { useAppStore } from '../../app/store';
+import Button from '../../components/ui/Button';
+import Card from '../../components/ui/Card';
+import { Field, Input, Select } from '../../components/ui/Input';
+import { localOperations } from '../../data-layer';
+import { mapAttachments } from '../../data-layer/attachments';
+import { currentCustomer, customerByEmail, newPet, saveCustomer, setCustomerSession, type Customer } from '../../data-layer/customers';
+import { formatDateID, todayISO } from '../../lib/format';
+import DocumentsPage from '../services/DocumentsPage';
+import { attachment, field } from '../services/ServiceForm';
+import CustomerEmailDialog from './CustomerEmailDialog';
+import PetProfileHistory from './PetProfileHistory';
+import { PublicInformation, PublicWelcome } from './PublicWelcome';
+import StorefrontPreview from './StorefrontPreview';
+
+const services = [
+  ['portal', 'Reservasi grooming', Scissors], ['appointment', 'Booking klinik', Stethoscope],
+  ['hotel', 'Hotel Hewan', Hotel], ['shop', 'Pet Shop', ShoppingBag],
+] as const;
+
+const sections = [
+  ['services', 'Layanan'], ['membership', 'Membership'], ['transactions', 'Transaksi'], ['medical', 'Rekam Medis'],
+] as const;
+
+function ServiceMenu() {
+  const setTab = useAppStore((state) => state.setTab);
+  return <Card>
+    <h2 id="pesan-layanan" tabIndex={-1} className="font-display text-xl font-semibold">Pesan layanan</h2>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      {services.map(([tab, label, Icon]) => <Button key={tab} variant="secondary" onClick={() => setTab(tab)} className="justify-start">
+        <Icon size={18} aria-hidden="true" />{label}
+      </Button>)}
+    </div>
+  </Card>;
+}
 
 export default function CustomerHome() {
   const [customer, setCustomer] = useState(currentCustomer);
-  const { data: membership } = useQuery({ queryKey: ['membership', customer?.id], enabled: !!customer, queryFn: () => localOperations().memberData() });
-  const [register, setRegister] = useState(false);
-  const [contact, setContact] = useState('');
-  const [challenge, setChallenge] = useState<{ code: string; customer: Customer; expires: number }>();
-  const [code, setCode] = useState('');
-  const [error, setError] = useState('');
-  const [pet, setPet] = useState(newPet);
-  const [saving, setSaving] = useState(false);
-  const [weight, setWeight] = useState('');
-  const setTab = useAppStore((state) => state.setTab);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [section, setSection] = useState<typeof sections[number][0]>('services');
 
-  async function submit(form: HTMLFormElement) {
-    const data = new FormData(form);
-    const field = (key: string) => String(data.get(key) ?? '').trim();
-    if (saving) return;
-    setError('');
-    setSaving(true);
-    try {
-      if (customer) {
-        if (!pet.name.trim()) throw new Error('Isi nama hewan.');
-        if (weight && (!Number.isFinite(Number(weight)) || Number(weight) <= 0)) throw new Error('Isi berat yang valid.');
-        const picture = await attachment(data, 'petPhoto', ['image/jpeg', 'image/png', 'image/webp']);
-        const next = await mapAttachments({ ...pet, photo: picture ?? pet.photo, weights: weight ? [...pet.weights, { date: todayISO(), kg: Number(weight) }] : pet.weights }, 'store');
-        const updated = { ...customer, pets: [...customer.pets.filter((item) => item.id !== pet.id), next] };
-        saveCustomer(updated);
-        setCustomer(updated);
-        setPet(newPet());
-        setWeight('');
-      } else if (challenge) {
-        if (code !== challenge.code || Date.now() > challenge.expires) throw new Error('Kode salah atau kedaluwarsa.');
-        if (register) saveCustomer(challenge.customer);
-        sessionStorage.setItem('jpc_customer_session', challenge.customer.id);
-        setCustomer(challenge.customer);
-        setChallenge(undefined);
-        setCode('');
-      } else {
-        const account = register ? { id: generateId('CUS'), name: field('name'), phone: field('phone'), email: field('email'), address: field('address'), emergency: field('emergency'), pets: [] } : customerByContact(contact);
-        if (!account) throw new Error('Akun belum terdaftar.');
-        if (register && (customerByContact(account.phone) || customerByContact(account.email))) throw new Error('Kontak sudah terdaftar.');
-        const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000;
-        setChallenge({ code: String(value).padStart(6, '0'), customer: account, expires: Date.now() + 300000 });
-      }
-    } catch (err) { setError(err instanceof Error ? err.message : 'Gagal menyimpan.'); }
-    finally { setSaving(false); }
-  }
-
-  const active = useQuery({
-    queryKey: ['customer-services', customer?.id], enabled: !!customer, staleTime: 0,
-    queryFn: () => localOperations().activeCustomerServices(),
-  });
+  if (!customer) return <div className="mx-auto max-w-5xl space-y-5">
+    <PublicWelcome onLogin={() => setLoginOpen(true)} />
+    <ServiceMenu />
+    <StorefrontPreview />
+    <PublicInformation />
+    {loginOpen && <CustomerEmailDialog onClose={() => setLoginOpen(false)} onVerified={(email) => {
+      const profile = customerByEmail(email);
+      if (!profile) throw new Error('Email ini belum memiliki profil. Pesan grooming untuk memulai.');
+      setCustomerSession(profile.id);
+      setCustomer(profile);
+      setLoginOpen(false);
+      setSection('services');
+    }} />}
+  </div>;
 
   return <div className="mx-auto max-w-5xl space-y-5">
-    {!customer && <PublicWelcome />}
-    <div className="grid items-start gap-5 lg:grid-cols-[1.35fr_1fr]">
-    <div className="space-y-4">
-      {customer && <Card>
-        <h2 className="text-2xl">{customer.name}</h2>
-        <h3 className="mt-4">Layanan aktif</h3>
-        {active.isPending ? <p role="status">Memuat layanan…</p> : active.error ? <p role="alert">Gagal memuat layanan.</p> :
-          active.data?.length ? <ul className="divide-y divide-slate-200">{active.data.map((item) =>
-            <li key={item.id} className="py-2 text-sm"><strong>{item.title}</strong> · {item.status}<p>{item.date.slice(0,10)}</p></li>)}</ul> :
-          <p className="text-sm">Belum ada layanan aktif.</p>}
-        <Button className="mt-3" variant="secondary" onClick={() => setTab('documents')}>Riwayat &amp; dokumen</Button>
-      </Card>}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
-        <h2 id="pesan-layanan" tabIndex={-1} className="bg-brand-900 px-5 py-5 text-2xl text-white">Pesan layanan</h2>
-        <div className="divide-y divide-slate-200 dark:divide-slate-700">
-          {([
-            ['portal', 'Reservasi grooming', Scissors], ['appointment', 'Booking klinik', Stethoscope],
-            ['hotel', 'Hotel Hewan', Hotel], ['shop', 'Pet Shop', ShoppingBag],
-          ] as const).map(([tab, label, Icon]) => <button key={tab} onClick={() => setTab(tab)}
-            className="flex w-full items-center gap-4 px-5 py-4 text-left font-semibold hover:bg-brand-50 dark:hover:bg-slate-800">
-            <Icon size={20} className="text-brand-800 dark:text-brand-300" />{label}<ArrowUpRight size={16} className="ml-auto" />
-          </button>)}
-        </div>
-      </section>
-    </div>
-    <div className="space-y-4">
-    {customer && membership && <Card><details><summary>{membership.tier} · {membership.entries.reduce((sum, entry) => sum + entry.delta, 0)} poin</summary>
-      <ul className="mt-2 text-sm">{membership.entries.map((entry) => <li key={entry.id}>{entry.date.slice(0,10)} · {entry.delta} · {entry.reason}</li>)}</ul>
-    </details></Card>}
-    {customer && <Card><details><summary>Profil pemilik</summary><form className="mt-3 space-y-3" onSubmit={(event) => {
-      event.preventDefault();
-      const fields = new FormData(event.currentTarget);
-      const updated = { ...customer };
-      for (const key of ['name','phone','email','address','emergency'] as const) updated[key] = String(fields.get(key) ?? '').trim();
-      try { saveCustomer(updated); setCustomer(updated); setError(''); }
-      catch (err) { setError(err instanceof Error ? err.message : 'Gagal menyimpan profil.'); }
-    }}>
-      {([['name','Nama lengkap'],['phone','Nomor WhatsApp'],['email','Email'],['address','Alamat'],['emergency','Kontak darurat']] as const).map(([key,label]) =>
-        <Field key={key} label={label}><Input name={key} aria-label={label} required defaultValue={customer[key]} type={key === 'email' ? 'email' : 'text'} /></Field>)}
-      <Button type="submit">Simpan profil pemilik</Button>
-    </form></details></Card>}
-    <Card><form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void submit(event.currentTarget); }}>
-      {customer ? <>
-        <div className="flex justify-between"><h3>Profil hewan</h3><Button type="button" variant="secondary" onClick={() => { sessionStorage.removeItem('jpc_customer_session'); setCustomer(undefined); setPet(newPet()); setWeight(''); }}>Keluar</Button></div>
-        <Select aria-label="Pilih profil hewan" value={customer.pets.some((item) => item.id === pet.id) ? pet.id : ''} onChange={async (e) => {
-          const selected = customer.pets.find((item) => item.id === e.target.value) ?? newPet();
-          setWeight('');
-          try { setPet(await mapAttachments(selected, 'load')); }
-          catch { setPet(selected); setError('Foto profil gagal dimuat.'); }
-        }}>
-          <option value="">Tambah hewan</option>{customer.pets.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
-        </Select>
-        {([['name','Nama hewan'], ['breed','Ras'], ['birthday','Tanggal lahir'], ['microchip','Microchip'], ['allergy','Alergi']] as const).map(([key,label]) =>
-          <Field key={key} label={label}><Input aria-label={label} required={key === 'name'} type={key === 'birthday' ? 'date' : 'text'} value={pet[key]} onChange={(e) => setPet({ ...pet, [key]: e.target.value })} /></Field>)}
-        <Field label="Jenis hewan"><Select value={pet.species} onChange={(e) => setPet({ ...pet, species: e.target.value as typeof pet.species })}>{['Kucing','Anjing','Kelinci','Lainnya'].map((s) => <option key={s}>{s}</option>)}</Select></Field>
-        <label><input type="checkbox" checked={pet.sterile} onChange={(e) => setPet({ ...pet, sterile: e.target.checked })} /> Sudah steril</label>
-        <Field label="Berat baru (kg)"><Input type="number" min=".01" step=".01" value={weight} onChange={(e) => setWeight(e.target.value)} /></Field>
-        <Field label="Warna"><Input value={pet.color ?? ''} onChange={e => setPet({ ...pet, color: e.target.value })} /></Field>
-        <Field label="Jenis kelamin"><Select value={pet.gender ?? ''} onChange={e => setPet({ ...pet, gender: e.target.value })}>
+    <header className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h2 className="font-display text-2xl font-semibold">Dashboard pelanggan</h2>
+        <p className="text-sm text-slate-600 dark:text-slate-300">{customer.name}</p>
+      </div>
+      <Button variant="secondary" onClick={() => { setCustomerSession(null); setCustomer(undefined); }}>Keluar</Button>
+    </header>
+    <nav aria-label="Menu dashboard pelanggan" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+      {sections.map(([id, label]) => <Button key={id} aria-pressed={section === id} variant={section === id ? 'primary' : 'secondary'}
+        onClick={() => setSection(id)}>{label}</Button>)}
+    </nav>
+    {section === 'services' && <>
+      <ActiveServices customerId={customer.id} />
+      <ServiceMenu />
+      <ContactProfile customer={customer} onSave={setCustomer} />
+    </>}
+    {section === 'membership' && <Membership customerId={customer.id} />}
+    {section === 'transactions' && <DocumentsPage key="transactions" section="transactions" />}
+    {section === 'medical' && <>
+      <PetProfiles customer={customer} onSave={setCustomer} />
+      <DocumentsPage key="medical" section="medical" />
+    </>}
+  </div>;
+}
+
+function ActiveServices({ customerId }: { customerId: string }) {
+  const active = useQuery({ queryKey: ['customer-services', customerId], queryFn: () => localOperations().activeCustomerServices() });
+  return <Card>
+    <h2 className="font-display text-xl font-semibold">Layanan aktif</h2>
+    {active.isPending ? <p role="status" className="mt-2 text-sm">Memuat layanan…</p> : active.isError ? (
+      <p role="alert" className="mt-2 text-sm text-rose-700 dark:text-rose-300">Layanan aktif gagal dimuat.</p>
+    ) : active.data.length ? <ul className="mt-2 divide-y divide-slate-200 dark:divide-slate-700">
+      {active.data.map((item) => <li key={item.id} className="flex flex-wrap justify-between gap-x-3 py-2 text-sm">
+        <div><strong>{item.title}</strong><p>{formatDateID(item.date.slice(0, 10))}</p></div>
+        <span>{item.status}</span>
+      </li>)}
+    </ul> : <p className="mt-2 text-sm">Belum ada layanan aktif.</p>}
+  </Card>;
+}
+
+function Membership({ customerId }: { customerId: string }) {
+  const membership = useQuery({ queryKey: ['membership', customerId], queryFn: () => localOperations().memberData() });
+  return <Card className="space-y-3">
+    <h2 className="font-display text-xl font-semibold">Membership</h2>
+    {membership.isPending ? <p role="status">Memuat membership…</p> : membership.isError ? (
+      <p role="alert" className="text-rose-700 dark:text-rose-300">Membership gagal dimuat.</p>
+    ) : membership.data && <>
+      <p>{membership.data.tier} · <strong>{membership.data.entries.reduce((sum, entry) => sum + entry.delta, 0)} poin</strong></p>
+      {membership.data.entries.length ? <ul className="divide-y divide-slate-200 text-sm dark:divide-slate-700">
+        {membership.data.entries.map((entry) => <li key={entry.id} className="flex flex-wrap justify-between gap-x-3 py-2">
+          <span>{entry.reason} · {formatDateID(entry.date.slice(0, 10))}</span><strong>{entry.delta > 0 ? '+' : ''}{entry.delta} poin</strong>
+        </li>)}
+      </ul> : <p className="text-sm">Belum ada riwayat poin.</p>}
+    </>}
+  </Card>;
+}
+
+function ContactProfile({ customer, onSave }: { customer: Customer; onSave: (profile: Customer) => void }) {
+  const [feedback, setFeedback] = useState('');
+  const [failed, setFailed] = useState(false);
+  return <Card>
+    <details>
+      <summary className="cursor-pointer font-semibold">Profil pemilik</summary>
+      <form className="mt-3 grid gap-3" onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        const profile = { ...customer, name: field(values, 'name'), phone: field(values, 'phone'), address: field(values, 'address'), emergency: field(values, 'emergency') };
+        try { saveCustomer(profile); onSave(profile); setFailed(false); setFeedback('Profil tersimpan.'); }
+        catch (error) { setFailed(true); setFeedback(error instanceof Error ? error.message : 'Profil gagal disimpan.'); }
+      }}>
+        <Field label="Email masuk"><Input readOnly value={customer.email} /></Field>
+        <Field label="Nama lengkap" required><Input name="name" required defaultValue={customer.name} /></Field>
+        <Field label="Nomor WhatsApp" required><Input name="phone" required type="tel" defaultValue={customer.phone} /></Field>
+        <Field label="Alamat"><Input name="address" defaultValue={customer.address} /></Field>
+        <Field label="Kontak darurat"><Input name="emergency" type="tel" defaultValue={customer.emergency} /></Field>
+        {feedback && <p role={failed ? 'alert' : 'status'}>{feedback}</p>}
+        <Button type="submit" className="justify-self-start">Simpan profil</Button>
+      </form>
+    </details>
+  </Card>;
+}
+
+function PetProfiles({ customer, onSave }: { customer: Customer; onSave: (profile: Customer) => void }) {
+  const [pet, setPet] = useState(() => customer.pets[0] ?? newPet());
+  const [weight, setWeight] = useState('');
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const isSaved = customer.pets.some((item) => item.id === pet.id);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setSaving(true);
+    setError('');
+    setSaved(false);
+    try {
+      const name = pet.name.trim();
+      if (!name) throw new Error('Isi nama hewan.');
+      if (weight && (!Number.isFinite(Number(weight)) || Number(weight) <= 0)) throw new Error('Isi berat yang valid.');
+      const picture = await attachment(data, 'petPhoto', ['image/jpeg', 'image/png', 'image/webp']);
+      const next = await mapAttachments({ ...pet, name, photo: picture ?? pet.photo, weights: weight ? [...pet.weights, { date: todayISO(), kg: Number(weight) }] : pet.weights }, 'store');
+      const latest = currentCustomer();
+      if (!latest || latest.id !== customer.id) return;
+      const updated = { ...latest, pets: [...latest.pets.filter((item) => item.id !== pet.id), next] };
+      saveCustomer(updated);
+      onSave(updated);
+      setPet(next);
+      setWeight('');
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Profil hewan gagal disimpan.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <Card className="space-y-3">
+    <h2 className="font-display text-xl font-semibold">Hewan saya</h2>
+    <Field label="Pilih hewan" className="max-w-sm">
+      <Select value={isSaved ? pet.id : ''} disabled={saving} onChange={(event) => {
+        setPet(customer.pets.find((item) => item.id === event.target.value) ?? newPet());
+        setWeight('');
+        setSaved(false);
+        setError('');
+      }}>
+        <option value="">Tambah hewan</option>
+        {customer.pets.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.species}</option>)}
+      </Select>
+    </Field>
+    {isSaved && <PetProfileHistory pet={customer.pets.find((item) => item.id === pet.id) ?? pet} customerId={customer.id} />}
+    {saved && <p role="status">Profil hewan tersimpan.</p>}
+    <details open={!isSaved}>
+      <summary className="cursor-pointer font-semibold">{isSaved ? 'Edit profil hewan' : 'Data hewan baru'}</summary>
+      <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(event) => void submit(event)}>
+        {([['name', 'Nama hewan'], ['breed', 'Ras'], ['birthday', 'Tanggal lahir'], ['microchip', 'Microchip'], ['allergy', 'Alergi'], ['color', 'Warna']] as const).map(([key, label]) =>
+          <Field key={key} label={label} required={key === 'name'}><Input required={key === 'name'} type={key === 'birthday' ? 'date' : 'text'} value={pet[key] ?? ''}
+            onChange={(event) => setPet({ ...pet, [key]: event.target.value })} /></Field>)}
+        <Field label="Jenis hewan"><Select value={pet.species} onChange={(event) => setPet({ ...pet, species: event.target.value as typeof pet.species })}>
+          {['Kucing', 'Anjing', 'Kelinci', 'Lainnya'].map((species) => <option key={species}>{species}</option>)}
+        </Select></Field>
+        <Field label="Jenis kelamin"><Select value={pet.gender ?? ''} onChange={(event) => setPet({ ...pet, gender: event.target.value })}>
           <option value="">Pilih</option><option>Jantan</option><option>Betina</option>
         </Select></Field>
+        <Field label="Berat baru (kg)"><Input type="number" min=".01" step=".01" value={weight} onChange={(event) => setWeight(event.target.value)} /></Field>
         <Field label="Foto hewan"><Input key={pet.id} name="petPhoto" type="file" accept="image/jpeg,image/png,image/webp" /></Field>
-        {customer.pets.some(item => item.id === pet.id) && <PetProfileHistory pet={pet} customerId={customer.id} /> }
-      </> : challenge ? <>
-        <p>Kode verifikasi simulasi <strong>{challenge.code}</strong> berlaku lima menit.</p>
-        <Input aria-label="Kode verifikasi" required value={code} onChange={(e) => setCode(e.target.value)} />
-        <Button type="button" variant="secondary" onClick={() => { setChallenge(undefined); setCode(''); }}>Ulangi verifikasi</Button>
-      </> : <>
-        <h3>{register ? 'Daftar pemilik hewan' : 'Masuk dengan kode simulasi'}</h3>
-        {register ? <>{[['name','Nama lengkap'],['phone','Nomor WhatsApp'],['email','Email'],['address','Alamat'],['emergency','Kontak darurat']].map(([key,label]) =>
-          <Field key={key} label={label}><Input name={key} aria-label={label} required type={key === 'email' ? 'email' : 'text'} pattern={key === 'phone' ? '[+0-9 ]{9,18}' : undefined} /></Field>)}
-          <label><input required type="checkbox" /> Saya menyetujui pendaftaran akun simulasi.</label></> :
-          <Field label="Email atau nomor telepon"><Input required value={contact} onChange={(e) => setContact(e.target.value)} /></Field>}
-        <Button className="justify-self-start" type="button" variant="secondary" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'Sudah punya akun' : 'Daftar akun'}</Button>
-      </>}
-      {error && <p role="alert">{error}</p>}
-      <Button type="submit" disabled={saving}>{customer ? 'Simpan profil hewan' : challenge ? 'Verifikasi' : 'Minta kode simulasi'}</Button>
-    </form></Card>
-    </div>
-    </div>
-    {!customer && <><StorefrontPreview /><PublicInformation /></>}
-  </div>;
+        <label className="flex min-h-11 items-center gap-2 sm:col-span-2"><input type="checkbox" checked={pet.sterile} onChange={(event) => setPet({ ...pet, sterile: event.target.checked })} /> Sudah steril</label>
+        {error && <p role="alert" className="text-rose-700 sm:col-span-2 dark:text-rose-300">{error}</p>}
+        <Button type="submit" disabled={saving} className="justify-self-start">Simpan profil hewan</Button>
+      </form>
+    </details>
+  </Card>;
 }

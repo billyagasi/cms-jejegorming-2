@@ -1,3 +1,5 @@
+import type { CustomerPet } from '../../data-layer/customers';
+
 export interface DraftPet {
   petId?: string;
   id: string;
@@ -60,5 +62,16 @@ export function createDraftPet(
     specialPreferences: '',
     packageType: packages[0]?.name || 'Mandi Bersih (Basic)',
     selectedAddOns: [],
+  };
+}
+
+export function fillDraftFromPet(draft: DraftPet, pet: CustomerPet): DraftPet {
+  const years = pet.birthday ? Math.floor((Date.now() - Date.parse(pet.birthday)) / (365.25 * 86_400_000)) : -1;
+  return {
+    ...draft, petId: pet.id, petName: pet.name, petType: pet.species, petBreed: pet.breed,
+    petAge: years >= 0 ? (years ? `${years} tahun` : 'Kurang dari 1 tahun') : pet.grooming?.age ?? '',
+    petGender: pet.gender || '', petVaccine: pet.grooming?.vaccine ?? '',
+    healthNotes: [...new Set([pet.allergy, pet.grooming?.healthNotes].filter(Boolean))].join(' · '),
+    specialPreferences: pet.grooming?.preferences ?? '',
   };
 }

@@ -12,27 +12,32 @@ import { field, FormField, ServiceForm } from './ServiceForm';
 import { useServiceMutation } from './useServiceMutation';
 import { downloadPdf } from './documentPdf';
 
-export default function DocumentsPage() {
-  const { isAuthenticated: staff, can } = useRbac();
+export default function DocumentsPage({ section }: { section?: 'transactions' | 'medical' }) {
+  const { isAuthenticated, can } = useRbac();
+  const staff = !section && isAuthenticated;
   const customer = currentCustomer();
   const setTab = useAppStore((state) => state.setTab);
   const [pet, setPet] = useState('');
-  const query = useQuery({ queryKey: ['documents', staff, customer?.id], queryFn: () => localOperations().documentHistory(staff) });
+  const query = useQuery({ queryKey: ['documents', staff, customer?.id], enabled: staff || !!customer, queryFn: () => localOperations().documentHistory(staff) });
   const mutation = useServiceMutation();
   if (!staff && !customer) return <Card className="space-y-3"><h2 className="text-xl font-bold">Riwayat & Dokumen</h2>
     <p>Masuk untuk melihat riwayat layanan dan invoice akun Anda.</p><Button onClick={() => setTab('home')}>Masuk ke akun pelanggan</Button></Card>;
-  const history = query.data?.history ?? [];
+  const history = (query.data?.history ?? []).filter((record) => {
+    if (section === 'transactions') return record.kind === 'Invoice';
+    if (section === 'medical') return record.kind !== 'Invoice' && record.kind !== 'Hotel';
+    return true;
+  });
   const documents = query.data?.documents ?? [];
   const ids = [...new Set(history.flatMap((record) => record.petIds))];
   const visible = history.filter((record) => !pet || record.petIds.includes(pet));
   return <div className="space-y-4">
-    <h2 className="font-display text-2xl font-bold">Riwayat & Dokumen</h2>
-    <label className="grid max-w-sm gap-1">Hewan<Select value={pet} onChange={(e) => setPet(e.target.value)}>
-      <option value="">Semua layanan dan pembelian</option>
+    <h2 className="font-display text-xl font-semibold">{section === 'transactions' ? 'Riwayat transaksi' : section === 'medical' ? 'Riwayat perawatan' : 'Riwayat & Dokumen'}</h2>
+    {!!ids.length && <label className="grid max-w-sm gap-1">Hewan<Select value={pet} onChange={(e) => setPet(e.target.value)}>
+      <option value="">Semua hewan</option>
       {ids.map((id) => <option key={id} value={id}>{customer?.pets.find((item) => item.id === id)?.name ?? id}</option>)}
-    </Select></label>
+    </Select></label>}
     {(query.error || mutation.error) && <p role="alert">{(query.error ?? mutation.error)?.message}</p>}
-    {query.isPending ? <p role="status">Memuat riwayat…</p> : !visible.length && <p>Belum ada riwayat.</p>}
+    {query.isPending ? <p role="status">Memuat riwayat…</p> : !query.isError && !visible.length && <p>{section === 'transactions' ? 'Belum ada transaksi.' : 'Belum ada riwayat.'}</p>}
     <div className="grid gap-3 lg:grid-cols-2">{visible.map((record) => {
       const versions = documents.filter((doc) => doc.id === record.id);
       return <Card className="space-y-2" key={record.id}>

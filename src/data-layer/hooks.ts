@@ -1,6 +1,7 @@
 import { useAppStore } from '../app/store';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getRepository } from '.';
+import { getRepository, localOperations } from '.';
+import type { Customer } from './customers';
 import {
   Reservation,
   NotificationLog,
@@ -59,8 +60,14 @@ export function useSaveReservation() {
 export function useSaveReservations() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (list: Reservation[]) => getRepository().saveReservations(list),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.reservations }),
+    mutationFn: async ({ rows, profile, verifiedEmail }: { rows: Reservation[]; profile?: Customer; verifiedEmail?: string }) => {
+      if (profile) return localOperations().bookCustomerGrooming(rows, profile, verifiedEmail);
+      await getRepository().saveReservations(rows);
+    },
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: queryKeys.reservations }),
+      qc.invalidateQueries({ queryKey: ['customer-services'] }),
+    ]),
   });
 }
 

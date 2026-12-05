@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { localOperations } from '../../data-layer';
+import { mapAttachments } from '../../data-layer/attachments';
 import type { CustomerPet } from '../../data-layer/customers';
 import { todayISO } from '../../lib/format';
 
@@ -9,13 +10,15 @@ export default function PetProfileHistory({ pet, customerId }: { pet: CustomerPe
     queryKey: ['pet-vaccines', customerId, pet.id],
     queryFn: () => localOperations().customerVaccineRecords(pet.id),
   });
+  const { data: photo } = useQuery({ queryKey: ['pet-photo', customerId, pet.id, pet.photo], enabled: !!pet.photo,
+    queryFn: () => mapAttachments(pet.photo, 'load') });
   const today = todayISO();
   const years = pet.birthday && today >= pet.birthday
     ? Number(today.slice(0, 4)) - Number(pet.birthday.slice(0, 4)) - Number(today.slice(5) < pet.birthday.slice(5))
     : undefined;
   const weights = [...pet.weights].sort((a, b) => a.date.localeCompare(b.date));
   return <section className="grid gap-3" aria-label="Riwayat profil">
-    {pet.photo && <img src={pet.photo} alt={`Foto ${pet.name}`} className="size-28 rounded-xl object-cover" />}
+    {photo && <img src={photo} alt={`Foto ${pet.name}`} className="size-28 rounded-xl object-cover" />}
     {years !== undefined && <p className="text-sm">Umur · {years > 0 ? `${years} tahun` : 'Kurang dari 1 tahun'}</p>}
     <h4 className="font-semibold">Riwayat berat</h4>
     {weights.length > 1 && <div className="h-36 min-w-0" aria-hidden="true">

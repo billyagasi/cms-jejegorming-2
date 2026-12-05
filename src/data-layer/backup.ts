@@ -1,6 +1,6 @@
 import { mapAttachments } from './attachments';
 import type { AppConfig } from '../types';
-import { customerKey } from './customers';
+import { customerKey, setCustomerSession } from './customers';
 
 const keys = [
   'jpc_operations_v1', customerKey, 'jpc_config', 'jpc_inpatient_capacity',
@@ -49,5 +49,5 @@ export async function restoreBackup(backup: ReturnType<typeof readBackup>) {
     for (const key of changed.reverse()) write(key, previous[key]);
     throw error;
   }
-  sessionStorage.removeItem('jpc_customer_session');
+  setCustomerSession(null);
 }

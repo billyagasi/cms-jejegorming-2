@@ -3,7 +3,7 @@ import { clinicalCharges } from './clinicalCharges';
 import { countPayrollSteps, demoSilverPoints, payrollPeriodConflict, purchaseReceipts } from './backoffice';
 import type { Supplier, PurchaseOrder, StaffTask, StaffShift, ShiftExchange, StaffLeave, Payroll, Member, PointEntry } from './backoffice';
 import { serviceRecords, type IssuedDocument, type ServiceRecord } from './documents';
-import { currentCustomer, customerByContact, customerKey, customers, newPet, saveCustomer } from './customers';
+import { currentCustomer, customerByContact, customerByEmail, customerKey, customers, newPet, normalizeEmail, saveCustomer, setCustomerSession, type Customer } from './customers';
 import { hotelBill, nights, reservedQuantity, roomAvailable, type HotelRoom, type HotelStay, type HotelReport, type ShopOrder } from './services';
 import { generateId, todayISO, toWAPhone } from '../lib/format';
 import { mapAttachments } from './attachments';
@@ -908,7 +908,7 @@ export class LocalRepository implements AppRepository {
       localStorage.removeItem(OPERATIONS_KEY);
       Object.values(KEYS).forEach((key) => localStorage.removeItem(key));
       seedDemoDataToStorage((key, value) => saveToStorage(key, value));
-      if (sessionStorage.getItem('jpc_customer_session') === demoCustomer.id) sessionStorage.removeItem('jpc_customer_session');
+      if (currentCustomer()?.id === demoCustomer.id) setCustomerSession(null);
       localStorage.setItem(DEMO_FLAG, DEMO_SEED_VERSION);
     } catch {
       /* diabaikan */
@@ -953,16 +953,54 @@ export class LocalRepository implements AppRepository {
   async saveReservations(list: Reservation[]): Promise<void> {
     list = await mapAttachments(list, 'store');
     const config = await this.getAppConfig();
+    saveToStorage(KEYS.reservations, this.prepareGroomingReservations(list, config));
+  }
+
+  async bookCustomerGrooming(list: Reservation[], profile: Customer, verifiedEmail?: string): Promise<Customer> {
+    list = await mapAttachments(list, 'store');
+    const config = await this.getAppConfig();
+    const signedIn = currentCustomer();
+    const email = normalizeEmail(profile.email);
+    if (signedIn ? signedIn.id !== profile.id || normalizeEmail(signedIn.email) !== email
+      : !verifiedEmail || email !== verifiedEmail || customerByEmail(email) || customers().some((item) => item.id === profile.id)) {
+      throw new Error('Verifikasi email untuk melanjutkan reservasi.');
+    }
+    const currentPets = signedIn?.pets ?? [];
+    const updated = {
+      ...(signedIn ?? profile),
+      name: signedIn?.name || profile.name,
+      phone: signedIn?.phone || profile.phone,
+      address: signedIn?.address || profile.address,
+      pets: [...currentPets, ...profile.pets.filter((pet) => !currentPets.some((item) => item.id === pet.id))],
+    };
+    if (!list.length || list.some((row) => row.customerId !== updated.id || !updated.pets.some((pet) => pet.id === row.petId))) {
+      throw new Error('Pilih hewan dari profil Anda.');
+    }
+    const reservations = this.prepareGroomingReservations(list, config);
+    const before = localStorage.getItem(customerKey);
+    saveCustomer(updated);
+    try {
+      saveToStorage(KEYS.reservations, reservations);
+    } catch (error) {
+      if (before === null) localStorage.removeItem(customerKey);
+      else localStorage.setItem(customerKey, before);
+      throw error;
+    }
+    return updated;
+  }
+
+  private prepareGroomingReservations(list: Reservation[], config: AppConfig) {
     const existing = loadFromStorage<Reservation[]>(KEYS.reservations, []);
+    const clinic = [...this.appointmentRecords(), ...this.boosterSlots()];
     list.forEach((res) => {
       const idx = existing.findIndex((r) => r.id === res.id);
       if (idx >= 0) throw new Error('Reservasi ini sudah tercatat.');
       this.requireAction('create', true);
       if (res.status !== 'Waiting' || res.materialsUsed?.length) throw new Error('Reservasi publik harus menunggu verifikasi.');
-      checkBooking(res.date, res.timeSlot, 'grooming', [res.petId], config, existing, [...this.appointmentRecords(), ...this.boosterSlots()]);
+      checkBooking(res.date, res.timeSlot, 'grooming', [res.petId], config, existing, clinic);
       existing.unshift(reservationIdentity(res));
     });
-    saveToStorage(KEYS.reservations, existing);
+    return existing;
   }
 
   async deleteReservation(id: string): Promise<void> {

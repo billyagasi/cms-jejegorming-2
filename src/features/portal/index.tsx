@@ -1,8 +1,8 @@
-import { currentCustomer } from '../../data-layer/customers';
+import { currentCustomer, customerByEmail, newPet, normalizeEmail, setCustomerSession, type Customer } from '../../data-layer/customers';
 import { generateId as newId } from '../../lib/format';
 import { useState, useEffect, useMemo } from 'react';
-import { CheckCircle2, Plus, DoorOpen } from 'lucide-react';
-import { Reservation, GroomingStep, PetType } from '../../types';
+import { Plus } from 'lucide-react';
+import { Reservation, GroomingStep } from '../../types';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
@@ -13,11 +13,11 @@ import SignaturePad from '../../components/common/SignaturePad';
 import { useAppConfig, useReservations, useSaveReservations, useAddActivityLog } from '../../data-layer/hooks';
 import { useRbac } from '../../app/useRbac';
 import { useAppStore } from '../../app/store';
-import { pushToast } from '../../components/ui/toastStore';
 import { formatRupiah, formatDayDateID } from '../../lib/format';
 import { useNotificationEngine } from '../notifications/useNotificationEngine';
 import PetDraftCard from './PetDraftCard';
-import { DraftPet, CONSENT_CLAUSES, CONSENT_CHECKBOX_TEXT, createDraftPet } from './portalData';
+import CustomerEmailDialog from '../customer/CustomerEmailDialog';
+import { DraftPet, CONSENT_CLAUSES, CONSENT_CHECKBOX_TEXT, createDraftPet, fillDraftFromPet } from './portalData';
 
 const WIZARD_STEPS = [
   { id: 's1', label: 'Data Pemilik' },
@@ -34,8 +34,10 @@ export default function PortalPage() {
   const { notifyPortalBooking } = useNotificationEngine();
   const { isTabAllowed } = useRbac();
   const session = useAppStore((s) => s.session);
+  const customerCheckout = !session && import.meta.env.VITE_DATA_SOURCE !== 'api';
   const portalPrefill = useAppStore((s) => s.portalPrefill);
   const setPortalPrefill = useAppStore((s) => s.setPortalPrefill);
+  const setTab = useAppStore((s) => s.setTab);
 
   const packages = config?.packages?.length ? config.packages : [];
   const addons = config?.addons?.length ? config.addons : [];
@@ -54,7 +56,7 @@ export default function PortalPage() {
   );
 
   // --- Owner & schedule ---
-  const [account] = useState(currentCustomer);
+  const [account, setAccount] = useState(currentCustomer);
   const [ownerName, setOwnerName] = useState(account?.name ?? '');
   const [ownerPhone, setOwnerPhone] = useState(account?.phone ?? '');
   const [ownerAddress, setOwnerAddress] = useState(account?.address ?? '');
@@ -63,7 +65,11 @@ export default function PortalPage() {
   const [ownerProfession, setOwnerProfession] = useState('');
   const [transportMode, setTransportMode] = useState('Antar Sendiri');
 
-  const [currentStep, setCurrentStep] = useState(0);
+  const [currentStep, setCurrentStep] = useState(() => account?.name && account.phone && account.address ? 1 : 0);
+  const [verification, setVerification] = useState<'login' | 'booking' | null>(null);
+  const [verifiedEmail, setVerifiedEmail] = useState('');
+  const [signedInNotice, setSignedInNotice] = useState(false);
+  const firstStep = account?.name && account.phone && account.address ? 1 : 0;
   const [date, setDate] = useState('');
   const [timeSlot, setTimeSlot] = useState('');
 
@@ -83,7 +89,11 @@ export default function PortalPage() {
   // Init pets & jadwal
   useEffect(() => {
     if (pets.length === 0) {
-      setPets([createDraftPet('draft-1', packages, vaccineOptions)]);
+      const draft = createDraftPet('draft-1', packages, vaccineOptions);
+      setPets([account?.pets.length === 1 ? fillDraftFromPet(draft, account.pets[0]) : draft]);
+    } else if (packages.length) {
+      setPets((list) => list.map((pet) => packages.some((item) => item.name === pet.packageType)
+        ? pet : { ...pet, packageType: packages[0].name }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [packages.length, vaccineOptions.length]);
@@ -130,9 +140,6 @@ export default function PortalPage() {
     setErrorText(msg);
     setTimeout(() => setErrorText(''), 6000);
   };
-
-  // --- Phone lookup ---
-
 
   // --- Pet handlers ---
   const handleAddNewPet = () => {
@@ -192,7 +199,7 @@ export default function PortalPage() {
       if (!ownerName.trim()) return showError('Mohon isi nama lengkap Anda.');
       if (!ownerPhone.trim()) return showError('Mohon isi nomor WhatsApp Anda.');
       if (!ownerAddress.trim()) return showError('Mohon isi alamat lengkap Anda.');
-      if (!ownerEmail.trim()) return showError('Mohon isi alamat email aktif Anda.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(ownerEmail))) return showError('Isi alamat email yang valid.');
     } else if (currentStep === 1) {
       if (!date) return showError('Mohon pilih tanggal grooming.');
       if (selectedHoliday) return showError(`Toko libur pada tanggal tersebut (${selectedHoliday.name}). Silakan pilih tanggal operasional lain.`);
@@ -205,7 +212,7 @@ export default function PortalPage() {
     } else if (currentStep === 2) {
       for (let i = 0; i < pets.length; i++) {
         if (!pets[i].petName.trim()) return showError(`Mohon lengkapi nama peliharaan untuk Peliharaan #${i + 1}.`);
-        if (!pets[i].petBreed.trim()) return showError(`Mohon lengkapi ras / breed peliharaan untuk Peliharaan #${i + 1}.`);
+        if (!pets[i].petId && !pets[i].petBreed.trim()) return showError(`Mohon lengkapi ras / breed peliharaan untuk Peliharaan #${i + 1}.`);
       }
       if (pets.length > spaceLeft) {
         return showError(
@@ -219,13 +226,18 @@ export default function PortalPage() {
 
   const handleBackStep = () => {
     setErrorText('');
-    setCurrentStep((prev) => Math.max(0, prev - 1));
+    setCurrentStep((prev) => Math.max(firstStep, prev - 1));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // --- Submit ---
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    submitBooking();
+  };
+
+  function submitBooking(emailVerified = verifiedEmail) {
+    if (saveReservations.isPending) return;
     setErrorText('');
 
     if (!ownerName.trim()) return showError('Mohon isi nama lengkap Anda.');
@@ -248,7 +260,21 @@ export default function PortalPage() {
       return showError('Mohon berikan tanda tangan digital Anda pada area tanda tangan yang disediakan sebelum mengirim form.');
     }
 
+    const email = normalizeEmail(ownerEmail);
+    if (customerCheckout && !account && (!emailVerified || emailVerified !== email)) {
+      setVerification('booking');
+      return;
+    }
     const customerId = account?.id ?? newId('CUS');
+    const newPets = customerCheckout ? pets.filter((pet) => !pet.petId).map((pet) => ({
+      ...newPet(), id: `PET-${bookingId}-${pet.id}`, name: pet.petName.trim(), species: pet.petType,
+      breed: pet.petBreed.trim(), gender: pet.petGender,
+      grooming: { age: pet.petAge.trim(), vaccine: pet.petVaccine, healthNotes: pet.healthNotes.trim(), preferences: pet.specialPreferences.trim() },
+    })) : [];
+    const profile: Customer | undefined = !customerCheckout ? undefined : {
+      id: customerId, name: ownerName.trim(), phone: ownerPhone.trim(), email, address: ownerAddress.trim(),
+      emergency: account?.emergency ?? '', pets: newPets,
+    };
     const newReservations: Reservation[] = pets.map((p) => {
       const pkgPrice = packages.find((pkg) => pkg.name === p.packageType)?.price || 0;
       const getPic = (sid: string) => stepPJPresets.find((pj) => pj.id === sid)?.defaultPic || '';
@@ -262,7 +288,7 @@ export default function PortalPage() {
 
       return {
         id: `res-mandiri-${bookingId}-${p.id}`,
-        customerId, bookingId, petId: p.petId,
+        customerId, bookingId, petId: p.petId ?? (profile ? `PET-${bookingId}-${p.id}` : undefined),
         ownerName: ownerName.trim(),
         ownerPhone: ownerPhone.trim(),
         ownerAddress: ownerAddress.trim() || 'Alamat tidak diinput (Mandiri)',
@@ -294,8 +320,13 @@ export default function PortalPage() {
       };
     });
 
-    saveReservations.mutate(newReservations, {
-      onSuccess: () => {
+    saveReservations.mutate({ rows: newReservations, profile, verifiedEmail: emailVerified }, {
+      onError: (cause) => showError(cause.message),
+      onSuccess: (savedProfile) => {
+        if (savedProfile) {
+          setCustomerSession(savedProfile.id);
+          setAccount(savedProfile);
+        }
         newReservations.forEach((res) => {
           addActivityLog.mutate({
             id: `act-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -312,44 +343,59 @@ export default function PortalPage() {
         setBookingId(newId('BKG'));
         setTickets(newReservations);
         setPortalPrefill(null);
-        // Reset wizard
-        setCurrentStep(0);
-        setOwnerName('');
-        setOwnerPhone('');
-        setOwnerAddress('');
-        setOwnerEmail('');
+        setCurrentStep(savedProfile ? 1 : 0);
+        setOwnerName(savedProfile?.name ?? '');
+        setOwnerPhone(savedProfile?.phone ?? '');
+        setOwnerAddress(savedProfile?.address ?? '');
+        setOwnerEmail(savedProfile?.email ?? '');
+        setVerifiedEmail('');
+        setSignedInNotice(false);
         setOwnerCallPreference('');
         setOwnerProfession('');
         setTransportMode('Antar Sendiri');
         setIsConsented(false);
         setSignatureData(undefined);
-        setPets([createDraftPet('draft-1', packages, vaccineOptions)]);
+        const draft = createDraftPet('draft-1', packages, vaccineOptions);
+        setPets([savedProfile?.pets.length === 1 ? fillDraftFromPet(draft, savedProfile.pets[0]) : draft]);
         window.scrollTo({ top: 0, behavior: 'smooth' });
       },
     });
-  };
+  }
+
+  function handleVerified(email: string) {
+    const existing = customerByEmail(email);
+    if (verification === 'login' && !existing) throw new Error('Email ini belum memiliki profil. Lanjutkan reservasi pertama untuk memulai.');
+    setVerification(null);
+    if (!existing) {
+      setVerifiedEmail(email);
+      submitBooking(email);
+      return;
+    }
+    setCustomerSession(existing.id);
+    setAccount(existing);
+    setOwnerName(existing.name || ownerName);
+    setOwnerPhone(existing.phone || ownerPhone);
+    setOwnerAddress(existing.address || ownerAddress);
+    setOwnerEmail(email);
+    setErrorText('');
+    setSignedInNotice(verification === 'booking');
+    if (verification === 'login' && existing.pets.length === 1) setPets((list) => list.map((draft, index) => index === 0 ? fillDraftFromPet(draft, existing.pets[0]) : draft));
+    setCurrentStep(existing.name && existing.phone && existing.address ? (verification === 'booking' ? 2 : 1) : 0);
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      {/* Header portal */}
-      <Card className="bg-brand-900 text-white">
-        <div className="flex items-start gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10">
-            <DoorOpen size={22} />
-          </div>
-          <div>
-            <h2 className="font-display text-lg font-bold">Sistem Reservasi Mandiri</h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-white/70">
-              Daftarkan diri Anda beserta seluruh hewan peliharaan secara mandiri. Setiap hewan akan menjadi satu
-              antrean reservasi tersendiri pada sesi yang dipilih.
-            </p>
-          </div>
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-2xl font-semibold">Reservasi grooming</h2>
+          {account && <p className="text-sm text-slate-600 dark:text-slate-300">Memesan sebagai {account.name}</p>}
         </div>
+        {!account && customerCheckout && <Button type="button" variant="secondary" onClick={() => setVerification('login')}>Sudah pernah pesan? Masuk</Button>}
       </Card>
 
       {/* Stepper */}
       <Card>
-        <Stepper steps={WIZARD_STEPS} current={WIZARD_STEPS[currentStep].id} onStepClick={(id) => {
+        <Stepper steps={WIZARD_STEPS.slice(firstStep)} current={WIZARD_STEPS[currentStep].id} onStepClick={(id) => {
           const idx = WIZARD_STEPS.findIndex((s) => s.id === id);
           if (idx <= currentStep) {
             setCurrentStep(idx);
@@ -386,10 +432,10 @@ export default function PortalPage() {
                 <Input value={ownerAddress} onChange={(e) => setOwnerAddress(e.target.value)} placeholder="Contoh: Jl. Melati No. 42" />
               </Field>
               <Field label="Alamat Email" required>
-                <Input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="email@contoh.com" />
+                <Input type="email" autoComplete="email" readOnly={!!account} value={ownerEmail} onChange={(e) => { setOwnerEmail(e.target.value); setVerifiedEmail(''); }} placeholder="email@contoh.com" />
               </Field>
-              <Field label="No. WhatsApp" required hint="≥ 8 digit: data terisi otomatis jika pernah terdaftar">
-                <Input type="tel" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="081234567890" />
+              <Field label="No. WhatsApp" required>
+                <Input type="tel" autoComplete="tel" value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} placeholder="081234567890" />
               </Field>
               <Field label="Pekerjaan" className="md:col-span-2">
                 <Input value={ownerProfession} onChange={(e) => setOwnerProfession(e.target.value)} placeholder="Pekerjaan Anda (opsional)" />
@@ -464,12 +510,15 @@ export default function PortalPage() {
         {/* STEP 3: DATA HEWAN */}
         {currentStep === 2 && (
           <div className="animate-slide-up space-y-4">
+            {signedInNotice && <p role="status" className="text-sm">Anda sudah masuk. Pilih hewan tersimpan atau lanjutkan dengan hewan baru.</p>}
             {pets.map((pet, idx) => (
-              <div key={idx} className="space-y-2">
-                {!!account?.pets.length && <Select aria-label="Pilih hewan terdaftar" value={pet.petId ?? ''} onChange={(e) => {
+              <div key={pet.id} className="space-y-2">
+                {!!account?.pets.length && <Field label={pets.length === 1 ? 'Pilih hewan' : `Pilih hewan ${idx + 1}`}><Select value={pet.petId ?? ''} onChange={(e) => {
                   const selected = account.pets.find((item) => item.id === e.target.value);
-                  setPets((list) => list.map((item, index) => index === idx ? { ...item, petId: selected?.id, petName: selected?.name ?? '', petType: selected?.species ?? 'Kucing', petBreed: selected?.breed ?? '', healthNotes: selected?.allergy ?? '' } : item));
-                }}><option value="">Hewan baru</option>{account.pets.map((item) => <option value={item.id} key={item.id}>{item.name} · {item.id}</option>)}</Select>}
+                  setPets((list) => list.map((item) => item.id !== pet.id ? item : selected ? fillDraftFromPet(item, selected)
+                    : { ...createDraftPet(item.id, packages, vaccineOptions), packageType: item.packageType, selectedAddOns: item.selectedAddOns }));
+                }}><option value="">Hewan baru</option>{account.pets.map((item) =>
+                  <option value={item.id} key={item.id} disabled={pets.some((draft) => draft.id !== pet.id && draft.petId === item.id)}>{item.name} · {item.species}</option>)}</Select></Field>}
               <PetDraftCard
                 key={pet.id}
                 pet={pet}
@@ -577,33 +626,44 @@ export default function PortalPage() {
                 </div>
               </div>
             </Card>
+            {!account && customerCheckout && <p className="text-sm text-slate-600 dark:text-slate-300">
+              Email ini dipakai untuk verifikasi reservasi dan akses ke dashboard. Data kontak dan hewan akan tersimpan setelah reservasi dikirim.
+            </p>}
           </div>
         )}
 
         {/* Navigasi wizard */}
         <div className="mt-6 flex items-center justify-between gap-3">
-          <Button type="button" variant="secondary" onClick={handleBackStep} disabled={currentStep === 0}>
-            ← Kembali
+          <Button type="button" variant="secondary" onClick={handleBackStep} disabled={currentStep === firstStep || saveReservations.isPending}>
+            Kembali
           </Button>
           {currentStep < 3 ? (
-            <Button type="button" onClick={handleNextStep}>
-              Lanjut →
+            <Button key="next" type="button" onClick={(event) => { event.preventDefault(); handleNextStep(); }}>
+              Lanjut
             </Button>
           ) : (
-            <Button type="submit" variant="success" disabled={saveReservations.isPending}>
-              <CheckCircle2 size={15} />
-              Kirim Reservasi
+            <Button key="submit" type="submit" disabled={saveReservations.isPending}>
+              {saveReservations.isPending ? 'Mengirim reservasi…' : !account && customerCheckout && verifiedEmail !== normalizeEmail(ownerEmail) ? 'Verifikasi email dan kirim' : 'Kirim reservasi'}
             </Button>
           )}
         </div>
       </form>
 
+      {verification && <CustomerEmailDialog bookingEmail={verification === 'booking' ? normalizeEmail(ownerEmail) : undefined}
+        initialEmail={ownerEmail} onVerified={handleVerified} onClose={() => setVerification(null)} onEditEmail={() => {
+          setVerification(null);
+          setVerifiedEmail('');
+          setCurrentStep(0);
+          window.scrollTo({ top: 0 });
+        }} />}
+
       <Modal isOpen={tickets.length > 0} onClose={() => setTickets([])} title="Reservasi diterima" size="sm">
-        <p className="text-sm">Simpan kode tiket dan gunakan nomor WhatsApp reservasi untuk mengecek status.</p>
+        <p className="text-sm">Reservasi menunggu konfirmasi staf. {account ? 'Pantau statusnya dari dashboard.' : 'Simpan kode tiket untuk melacak status.'}</p>
+        {account && !session && <Button className="mt-4" onClick={() => setTab('home')}>Buka dashboard</Button>}
         <ul className="mt-4 divide-y divide-slate-200">{tickets.map(ticket => <li key={ticket.id} className="space-y-2 py-3">
           <strong>{ticket.petName}</strong><p>{formatDayDateID(ticket.date)} · {ticket.timeSlot}</p>
           <p className="break-all text-sm">Kode tiket <strong>{ticket.id}</strong></p>
-          {(!session || isTabAllowed('tracker')) &&
+          {(!account || session) && (!session || isTabAllowed('tracker')) &&
             <Button onClick={() => useAppStore.getState().openTicket(ticket.id)}>Lihat status</Button>}
         </li>)}</ul>
       </Modal>
