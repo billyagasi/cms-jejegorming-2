@@ -1,4 +1,5 @@
-import { currentCustomer, customerByEmail, newPet, normalizeEmail, setCustomerSession, type Customer } from '../../data-layer/customers';
+import { findVerifiedCustomer } from '../../data-layer';
+import { currentCustomer, newPet, normalizeEmail, setCustomerSession, type Customer } from '../../data-layer/customers';
 import { generateId as newId } from '../../lib/format';
 import { useState, useEffect, useMemo } from 'react';
 import { Plus } from 'lucide-react';
@@ -363,7 +364,7 @@ export default function PortalPage() {
   }
 
   function handleVerified(email: string) {
-    const existing = customerByEmail(email);
+    const existing = findVerifiedCustomer(email);
     if (verification === 'login' && !existing) throw new Error('Email ini belum memiliki profil. Lanjutkan reservasi pertama untuk memulai.');
     setVerification(null);
     if (!existing) {

@@ -5,9 +5,9 @@ import { useAppStore } from '../../app/store';
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import { Field, Input, Select } from '../../components/ui/Input';
-import { localOperations } from '../../data-layer';
+import { findVerifiedCustomer, localOperations } from '../../data-layer';
 import { mapAttachments } from '../../data-layer/attachments';
-import { currentCustomer, customerByEmail, newPet, saveCustomer, setCustomerSession, type Customer } from '../../data-layer/customers';
+import { currentCustomer, newPet, saveCustomer, setCustomerSession, type Customer } from '../../data-layer/customers';
 import { formatDateID, todayISO } from '../../lib/format';
 import DocumentsPage from '../services/DocumentsPage';
 import { attachment, field } from '../services/ServiceForm';
@@ -48,7 +48,7 @@ export default function CustomerHome() {
     <StorefrontPreview />
     <PublicInformation />
     {loginOpen && <CustomerEmailDialog onClose={() => setLoginOpen(false)} onVerified={(email) => {
-      const profile = customerByEmail(email);
+      const profile = findVerifiedCustomer(email);
       if (!profile) throw new Error('Email ini belum memiliki profil. Pesan grooming untuk memulai.');
       setCustomerSession(profile.id);
       setCustomer(profile);

@@ -108,6 +108,26 @@ function saveToStorage<T>(key: string, data: T) {
   else writeStorage(key, data);
 }
 
+function saveCustomerWithOperations(profile: Customer, patch: Record<string, unknown>) {
+  const before = localStorage.getItem(customerKey);
+  saveCustomer(profile);
+  try {
+    commitOperations(patch);
+  } catch (error) {
+    if (before === null) localStorage.removeItem(customerKey);
+    else localStorage.setItem(customerKey, before);
+    throw error;
+  }
+}
+
+function appendDemoEntries(patch: Record<string, unknown>, key: string, sample: { id?: string; customerId?: string; number?: string }[]) {
+  const items = loadFromStorage<typeof sample>(key, []);
+  const rowKey = (item: typeof sample[number]) => item.id ?? item.customerId ?? item.number;
+  const keys = new Set(items.map(rowKey));
+  const missing = sample.filter((item) => !keys.has(rowKey(item)));
+  if (missing.length) patch[key] = [...items, ...missing];
+}
+
 function stockPatch(before: StockUsage[], after: StockUsage[], sourceId: string, reason: string, pic: string, releasing: string[] = []): Record<string, unknown> {
   const amounts = stockDelta(before, after);
   if (![...amounts.values()].some(Boolean)) return {};
@@ -848,6 +868,33 @@ export class LocalRepository implements AppRepository {
     this.storefrontChecked = true;
   }
 
+  findVerifiedCustomer(email: string): Customer | undefined {
+    const existing = customerByEmail(email);
+    if (existing || !isDemoSeedEnabled() || normalizeEmail(email) !== demoCustomer.email) return existing;
+    if (customers().some((item) => item.id === demoCustomer.id)) return undefined;
+
+    const { transactions, collections } = buildDemoServices();
+    const invoices = transactions.filter((item) => item.sources?.some((source) => source.kind === 'clinic' || source.kind === 'hotel'));
+    const groomingIds = new Set(invoices.flatMap((item) => item.sources ?? []).filter((source) => source.kind === 'grooming').map((source) => source.id));
+    const samples = {
+      [KEYS.reservations]: collections.jeje_cached_reservations.filter((item) => groomingIds.has(item.id)),
+      [KEYS.appointments]: collections.jpc_appointments.filter((item) => item.status === 'Completed'),
+      [KEYS.inpatients]: collections.jpc_inpatients.filter((item) => item.status === 'Sudah Pulang'),
+      [KEYS.surgeries]: collections.jpc_surgeries.filter((item) => item.status === 'Selesai'),
+      [KEYS.vaccinations]: collections.jpc_vaccinations,
+      [KEYS.hotelStays]: collections.hotelStays.filter((item) => item.status === 'Checked Out'),
+      [KEYS.shopOrders]: collections.shopOrders.filter((item) => item.status === 'Diserahkan'),
+      [KEYS.posTransactions]: invoices,
+      [KEYS.documents]: collections.issuedDocuments,
+      [KEYS.members]: collections.members,
+      [KEYS.points]: collections.pointEntries,
+    };
+    const patch: Record<string, unknown> = {};
+    for (const [key, rows] of Object.entries(samples)) appendDemoEntries(patch, key, rows);
+    saveCustomerWithOperations(demoCustomer, patch);
+    return demoCustomer;
+  }
+
   loadServiceDemo(): boolean {
     if (!isDemoSeedEnabled()) throw new Error('Data demo dinonaktifkan pada build ini.');
     const actor = this.requireAction('edit');
@@ -859,20 +906,13 @@ export class LocalRepository implements AppRepository {
       loadFromStorage<POSGroomingTransaction[]>(KEYS.posTransactions, []),
     );
     const patch: Record<string, unknown> = {};
-    const append = (key: string, sample: { id?: string; customerId?: string; number?: string }[]) => {
-      const items = loadFromStorage<typeof sample>(key, []);
-      const rowKey = (item: typeof sample[number]) => item.id ?? item.customerId ?? item.number;
-      const keys = new Set(items.map(rowKey));
-      const missing = sample.filter((item) => !keys.has(rowKey(item)));
-      if (missing.length) patch[key] = [...items, ...missing];
-    };
-    append(KEYS.inventory, catalog);
-    append(KEYS.posTransactions, transactions);
+    appendDemoEntries(patch, KEYS.inventory, catalog);
+    appendDemoEntries(patch, KEYS.posTransactions, transactions);
     const openingStock = new Set(loadFromStorage<StockMovement[]>(MOVEMENTS, [])
       .filter(movement => movement.sourceId === 'demo-storefront').map(movement => movement.itemId));
     const { payroll: demoPayroll, ...services } = collections;
     for (const [key, values] of Object.entries(services)) {
-      append(key, key === MOVEMENTS ? collections.stockMovements.filter(movement => !openingStock.has(movement.itemId)) : values);
+      appendDemoEntries(patch, key, key === MOVEMENTS ? collections.stockMovements.filter(movement => !openingStock.has(movement.itemId)) : values);
     }
     const payroll = loadFromStorage<Payroll[]>(KEYS.payroll, []);
     const missingPayroll = missingDemoPayroll(demoPayroll, payroll);
@@ -977,15 +1017,7 @@ export class LocalRepository implements AppRepository {
       throw new Error('Pilih hewan dari profil Anda.');
     }
     const reservations = this.prepareGroomingReservations(list, config);
-    const before = localStorage.getItem(customerKey);
-    saveCustomer(updated);
-    try {
-      saveToStorage(KEYS.reservations, reservations);
-    } catch (error) {
-      if (before === null) localStorage.removeItem(customerKey);
-      else localStorage.setItem(customerKey, before);
-      throw error;
-    }
+    saveCustomerWithOperations(updated, { [KEYS.reservations]: reservations });
     return updated;
   }
 
