@@ -532,10 +532,14 @@ export class LocalRepository implements AppRepository {
   async managementSummary() {
     this.staffFor('laporan', 'view');
     const inventory = loadFromStorage<InventoryItem[]>(KEYS.inventory, []);
+    const payroll = loadFromStorage<Payroll[]>(KEYS.payroll, []);
     return {
       purchases: loadFromStorage<PurchaseOrder[]>(KEYS.purchases, []).flatMap((order) =>
         purchaseReceipts(order).map((receipt) => ({ date: receipt.date, cost: order.unitCost * receipt.quantity }))),
-      payroll: loadFromStorage<Payroll[]>(KEYS.payroll, []).map((item) => ({ date: item.at, cost: item.net })),
+      payroll: payroll.map((item) => ({ date: item.at, cost: item.net })),
+      commissionSlips: payroll.map(({ assignee, month, groomingPic, completedSteps, commissionRate, at }) => (
+        { assignee, month, groomingPic, completedSteps, commissionRate, at }
+      )),
       stockValue: inventory.reduce((sum, item) => sum + item.stock * (item.purchasePrice ?? 0), 0),
       lowStock: inventory.filter((item) => item.stock <= item.minStock).length,
       hotel: loadFromStorage<HotelStay[]>(KEYS.hotelStays, []).map(({ date, status }) => ({ date, status })),

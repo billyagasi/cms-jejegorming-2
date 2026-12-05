@@ -1,31 +1,38 @@
 import { useQuery } from '@tanstack/react-query';
 import { localOperations } from '../../data-layer';
 import StaffActionButton from '../../app/StaffActionButton';
+import { monthlyCommissions } from '../../data-layer/backoffice';
 import { paymentBalance, paymentHistory } from '../../data-layer/payments';
 import { useMemo, useState } from 'react';
 import { Lock, LogOut, Download } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
-import Badge from '../../components/ui/Badge';
 import Tabs from '../../components/ui/Tabs';
-import { Field, Input } from '../../components/ui/Input';
+import { Field, Input, Select } from '../../components/ui/Input';
 import { StatCard, SectionTitle } from '../../components/ui/Section';
 import { useOwnerSession } from '../../app/useOwnerSession';
 import { useReservations, usePosTransactions } from '../../data-layer/hooks';
-import { formatRupiah, formatDayDateID, todayISO } from '../../lib/format';
+import { formatRupiah, formatDayDateID, MONTHS_ID, todayISO } from '../../lib/format';
 
 type Period = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all';
 
 const PIE_COLORS = ['#0d9488', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#f43f5e'];
 
+function monthLabel(month: string) {
+  const [year, monthNumber] = month.split('-');
+  return `${MONTHS_ID[Number(monthNumber) - 1]} ${year}`;
+}
+
 export default function ReportsPage() {
   const { isOwnerAuthenticated, loginOwner, logoutOwner } = useOwnerSession();
-  const { data: management } = useQuery({ queryKey: ['management-summary'], enabled: isOwnerAuthenticated, queryFn: () => localOperations().managementSummary() });
-  const { data: reservations = [] } = useReservations();
+  const { data: management, isPending: isManagementPending, isError: isManagementError } = useQuery({ queryKey: ['management-summary'], enabled: isOwnerAuthenticated, queryFn: () => localOperations().managementSummary() });
+  const { data: reservations = [], isPending: isReservationsPending } = useReservations();
   const { data: posTransactions = [] } = usePosTransactions();
 
   const [period, setPeriod] = useState<Period>('monthly');
+  const currentMonth = todayISO().slice(0, 7);
+  const [commissionMonth, setCommissionMonth] = useState(currentMonth);
   const [username, setUsername] = useState('');
   const [accessCode, setAccessCode] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -95,21 +102,12 @@ export default function ReportsPage() {
   const maxSpend = Math.max(...completed.map((r) => r.price), 0);
   const minSpend = completed.length ? Math.min(...completed.map((r) => r.price)) : 0;
 
-  // Komisi per PJ
-  const commissionByStaff = useMemo(() => {
-    const map: Record<string, number> = {};
-    filtered.forEach((r) => {
-      r.steps?.forEach((step) => {
-        if (step.pic && step.status === 'completed') {
-          map[step.pic] = (map[step.pic] || 0) + 1;
-        }
-      });
-    });
-    return Object.entries(map)
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 8);
-  }, [filtered]);
+  const commissionMonths = useMemo(() => [...new Set([
+    currentMonth, commissionMonth,
+    ...(management?.commissionSlips.map((slip) => slip.month) ?? []),
+    ...reservations.filter((row) => row.status === 'Completed').map((row) => row.date.slice(0, 7)),
+  ])].filter((month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(month)).sort().reverse(), [currentMonth, commissionMonth, management, reservations]);
+  const commissionByStaff = useMemo(() => monthlyCommissions(management?.commissionSlips ?? [], reservations, commissionMonth), [management, reservations, commissionMonth]);
 
   // Paket popularity
   const packagePopularity = useMemo(() => {
@@ -235,6 +233,39 @@ export default function ReportsPage() {
         <p className="my-1 text-xl font-semibold tabular-nums">{formatRupiah(posRevenue - receivedPurchases - issuedPayroll)}</p>
         <p className="text-sm">Penerimaan POS ({formatRupiah(posRevenue)}) dikurangi nilai barang diterima ({formatRupiah(receivedPurchases)}) dan payroll terbit ({formatRupiah(issuedPayroll)}).</p>
       </Card>
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionTitle>Komisi Bulanan per Karyawan</SectionTitle>
+          <Field label="Bulan komisi" className="w-full sm:w-48">
+            <Select value={commissionMonth} onChange={(event) => setCommissionMonth(event.target.value)}>
+              {commissionMonths.map((month) => <option key={month} value={month}>{monthLabel(month)}</option>)}
+            </Select>
+          </Field>
+        </div>
+        {isManagementError ? (
+          <p role="alert" className="mt-3 text-sm text-rose-700 dark:text-rose-300">Komisi bulanan gagal dimuat.</p>
+        ) : isManagementPending || isReservationsPending ? (
+          <p role="status" className="mt-3 text-sm">Memuat komisi bulanan…</p>
+        ) : commissionByStaff.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+            Belum ada slip untuk bulan ini. Estimasi tersedia jika ada tahap selesai dan tarif dari slip sebelumnya.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-slate-200 border-t border-slate-200 dark:divide-slate-700 dark:border-slate-700">
+            {commissionByStaff.map((row) => (
+              <li key={row.assignee} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 py-3">
+                <div>
+                  <p className="break-words text-sm font-semibold">{row.assignee}</p>
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    {row.steps} tahap × {formatRupiah(row.rate)} · {row.issued ? 'Slip terbit' : `Estimasi, tarif ${monthLabel(row.rateMonth)}`}
+                  </p>
+                </div>
+                <strong className="text-right tabular-nums text-brand-800 dark:text-brand-200">{formatRupiah(row.amount)}</strong>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
       <details className="bento-card">
         <summary className="font-semibold">Indikator layanan, stok dan staf</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -288,23 +319,6 @@ export default function ReportsPage() {
           )}
         </Card>
       </div>
-
-      {/* Komisi per PJ */}
-      <Card>
-        <SectionTitle>Analisis Komisi / PJ per Step (Step Completed)</SectionTitle>
-        {commissionByStaff.length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-400">Belum ada step yang diselesaikan staf pada periode ini.</p>
-        ) : (
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {commissionByStaff.map((s) => (
-              <div key={s.name} className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 dark:border-slate-800">
-                <span className="truncate text-xs font-bold text-slate-700 dark:text-slate-200">{s.name}</span>
-                <Badge tone="brand">{s.count} step</Badge>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
 
       {/* Tabel transaksi */}
       <Card>

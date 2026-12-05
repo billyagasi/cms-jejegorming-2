@@ -73,6 +73,8 @@ export interface Payroll {
   actor: string;
 }
 
+type CommissionSlip = Pick<Payroll, 'assignee' | 'month' | 'groomingPic' | 'completedSteps' | 'commissionRate' | 'at'>;
+
 export function countPayrollSteps(reservations: Reservation[], pic: string, month: string): number {
   return reservations.reduce((count, reservation) => {
     if (reservation.status !== 'Completed') return count;
@@ -82,6 +84,37 @@ export function countPayrollSteps(reservations: Reservation[], pic: string, mont
       return date.startsWith(month);
     }).length;
   }, 0);
+}
+
+export function monthlyCommissions(slips: CommissionSlip[], reservations: Reservation[], month: string) {
+  const latestByStaff = new Map<string, CommissionSlip>();
+  for (const slip of slips) {
+    if (slip.month > month) continue;
+    const latest = latestByStaff.get(slip.assignee);
+    if (!latest || slip.month > latest.month || (slip.month === latest.month && slip.at > latest.at)) {
+      latestByStaff.set(slip.assignee, slip);
+    }
+  }
+
+  const picAssignments = new Map<string, number>();
+  const latestSlips = [...latestByStaff.values()];
+  for (const slip of latestSlips) {
+    if (slip.commissionRate <= 0) continue;
+    const pic = slip.groomingPic || slip.assignee;
+    picAssignments.set(pic, (picAssignments.get(pic) ?? 0) + 1);
+  }
+
+  return latestSlips.flatMap((slip) => {
+    const issued = slip.month === month;
+    const pic = slip.groomingPic || slip.assignee;
+    if (!issued && (slip.commissionRate <= 0 || picAssignments.get(pic) !== 1)) return [];
+    const steps = issued ? slip.completedSteps : countPayrollSteps(reservations, pic, month);
+    if (!issued && !steps) return [];
+    return [{
+      assignee: slip.assignee, steps, rate: slip.commissionRate, amount: steps * slip.commissionRate,
+      issued, rateMonth: slip.month,
+    }];
+  }).sort((a, b) => a.assignee.localeCompare(b.assignee, 'id'));
 }
 
 export function payrollPeriodConflict(existing: Payroll, input: Pick<Payroll, 'assignee' | 'month' | 'commissionRate' | 'groomingPic'>): boolean {
